@@ -19,6 +19,7 @@ dev = ["pytest"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
+pythonpath = ["src"]  # 测这份代码，不是 .venv 里装的那份（另开 git worktree 时两者不同）
 
 [build-system]
 requires = ["hatchling"]
