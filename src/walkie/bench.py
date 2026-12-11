@@ -1,7 +1,7 @@
 """量从说完到听到第一声要多久：合成一句问话，像通话页那样连 /ws 实时播出去，自己当会话回一句固定的话。
 
-第一声通常是前台（或者垫话的预合成短句）；会话的回话随后到。量的是管线（VAD、ASR、前台、TTS、send-ahead），
-不含会话想的时间。顺便核对：每一句都到了会话，walkie/front 的 reply 就是前台念的话，会话的话原样念了。
+第一声通常是前台（或者垫话的预合成短句）；会话的回话随后到。量的是管线（turn 判断、前台、TTS、send-ahead），
+不含会话想的时间；其中 turn 判断（说完到交出这一轮）单独报。顺便核对：每一句都到了会话，walkie/front 的 reply 就是前台念的话，会话的话原样念了。
 最后把收到的声音识别一遍，确认量到的是回话。
 
 会连 /ws、会从 agent 接口取事件：别对着正在用的服务跑，会把通话和事件抢走（正在通话时直接拒绝）。
@@ -175,13 +175,13 @@ def main():
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     p.add_argument("--n", type=int, default=3, help="同一通电话里问几遍（默认 3）")
     p.add_argument("--listen", type=float, default=10, help="每遍从开口算听多少秒（默认 10）")
-    p.add_argument("--question", default=QUESTION, help="问话的文字；中间有停顿的话，VAD 会切成几句")
+    p.add_argument("--question", default=QUESTION, help="问话的文字")
     args = p.parse_args()
 
     pcm, speech_end = question(args.question)
     print(f"问话 {len(pcm) / RATE:.2f}s，{speech_end:.2f}s 说完；连 127.0.0.1:{PORT}", flush=True)
     replies, heard, page = asyncio.run(call(pcm, speech_end, args.n, args.listen))
-    firsts = []
+    firsts, turns = [], []
     for k, (said_at, frames) in enumerate(replies, 1):
         frame_s, sound_s = first_sound(frames, said_at)
         front = heard[k - 1]["metadata"]["walkie/front"]["handled"] if k <= len(heard) else "?"
@@ -189,15 +189,21 @@ def main():
             print(f"第 {k} 遍：没听到回话（前台 {front}）")
             continue
         firsts.append(sound_s)
-        # 页面收到 heard 的时刻就是识别完的时刻：之后的部分是前台和 TTS 的
+        # 页面收到 heard 的时刻就是交出这一轮的时刻：之前是 turn 判断，之后是前台和 TTS
         heard_at = next((m["at"] for m in page if "heard" in m and m["at"] > said_at), None)
-        after = f"，听完到第一声 {said_at + sound_s - heard_at:.2f}s" if heard_at else ""
+        after = ""
+        if heard_at:
+            turns.append(heard_at - said_at)
+            after = f"，其中 turn 判断 {heard_at - said_at:.2f}s、交出到第一声 {said_at + sound_s - heard_at:.2f}s"
         print(f"第 {k} 遍：说完到第一帧 {frame_s:.2f}s、第一声 {sound_s:.2f}s{after}，"
               f"音频最多提前 {lead(frames):.2f}s 到（前台 {front}）")
     if not firsts:
         raise SystemExit("一遍都没听到回话")
     firsts.sort()
+    turns.sort()
     print(f"说完到第一声：p50 {quantile(firsts, 0.5):.2f}s，p90 {quantile(firsts, 0.9):.2f}s（{len(firsts)} 遍）")
+    if turns:
+        print(f"其中 turn 判断（说完到交出）：p50 {quantile(turns, 0.5):.2f}s，p90 {quantile(turns, 0.9):.2f}s")
     problems = check(heard, page, args.n)
     print("\n".join(problems) if problems else "每一句都到了会话；前台念的和 walkie/front 一致；会话的话原样念了")
 
