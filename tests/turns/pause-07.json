@@ -1,0 +1,26 @@
+{
+ "kind": "pause",
+ "script": "然后|把结果发给我",
+ "speaker": "serena",
+ "gaps": [
+  0.4
+ ],
+ "pauses": [
+  {
+   "at": 1.08,
+   "silence": 0.4,
+   "text": "然后。",
+   "p_text": 0.0144,
+   "p_audio": 0.0157,
+   "took": 0.084
+  },
+  {
+   "at": 2.4,
+   "silence": null,
+   "text": "然后把结果发给我。",
+   "p_text": 0.9133,
+   "p_audio": 0.012,
+   "took": 0.1
+  }
+ ]
+}

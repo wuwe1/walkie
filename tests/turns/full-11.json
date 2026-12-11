@@ -1,0 +1,16 @@
+{
+ "kind": "full",
+ "script": "帮我查一下最近的提交记录。",
+ "speaker": "vivian",
+ "gaps": [],
+ "pauses": [
+  {
+   "at": 2.6,
+   "silence": null,
+   "text": "帮我查一下最近的提交记录。",
+   "p_text": 0.9879,
+   "p_audio": 0.9893,
+   "took": 0.109
+  }
+ ]
+}

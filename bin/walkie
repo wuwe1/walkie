@@ -23,6 +23,9 @@ case "$1" in
   bench)
     # 量说完到第一声的延迟。对着另起的测试服务跑，见 src/walkie/bench.py 开头
     shift; exec "$ROOT/.venv/bin/python" -I -m walkie.bench "$@" ;;
+  replay)
+    # 离线回放 turn 判断：录音（serve --record）或 tests/turns，换阈值重跑，报误切率和平均等待
+    shift; exec "$ROOT/.venv/bin/python" -I -m walkie.replay "$@" ;;
   front-eval)
     # 前台的离线评测：文字驱动真的 DeepSeek，数说出结果、该转没转的次数
     shift; load_env; exec "$ROOT/.venv/bin/python" -I -m walkie.front_eval "$@" ;;
@@ -37,6 +40,7 @@ case "$1" in
                --record 录下每一轮和打分，给 replay 调阈值，页面一直显示"录音中"
   design-voices [名字...]  生成音色（参考录音）存进 voices/；不给名字就全部生成
   bench [--n 次数]  量说完到第一声的延迟（对着另起的测试服务跑，别对着正在用的）
+  replay [目录] [--rescore] [--short-s 秒 ...]  离线回放 turn 判断，报误切率和平均等待（-h 看阈值）
   front-eval [--runs 次数]  前台的离线评测（要 DeepSeek key）
   test         跑测试（在 nix develop 里跑）
   next [--timeout 秒]   等用户的话（A2A Message，每行一个 JSON）

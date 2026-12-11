@@ -1,0 +1,26 @@
+{
+ "kind": "pause",
+ "script": "现在|磁盘还剩多少空间",
+ "speaker": "serena",
+ "gaps": [
+  1.5
+ ],
+ "pauses": [
+  {
+   "at": 1.12,
+   "silence": 1.64,
+   "text": "现在。",
+   "p_text": 0.0003,
+   "p_audio": 0.5685,
+   "took": 0.091
+  },
+  {
+   "at": 4.1,
+   "silence": null,
+   "text": "现在，磁盘还剩多少空间？",
+   "p_text": 0.9694,
+   "p_audio": 0.9403,
+   "took": 0.116
+  }
+ ]
+}

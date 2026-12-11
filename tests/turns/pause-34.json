@@ -1,0 +1,26 @@
+{
+ "kind": "pause",
+ "script": "刚才的|那个链接打不开",
+ "speaker": "eric",
+ "gaps": [
+  0.4
+ ],
+ "pauses": [
+  {
+   "at": 1.32,
+   "silence": 0.44,
+   "text": "刚才的。",
+   "p_text": 0.5084,
+   "p_audio": 0.4607,
+   "took": 0.081
+  },
+  {
+   "at": 3.48,
+   "silence": null,
+   "text": "刚才的那个链接打不开。",
+   "p_text": 0.962,
+   "p_audio": 0.0088,
+   "took": 0.104
+  }
+ ]
+}

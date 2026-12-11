@@ -1,0 +1,16 @@
+{
+ "kind": "full",
+ "script": "把这个文件删掉吧。",
+ "speaker": "uncle_fu",
+ "gaps": [],
+ "pauses": [
+  {
+   "at": 1.76,
+   "silence": null,
+   "text": "把这个文件删掉吧。",
+   "p_text": 0.9756,
+   "p_audio": 0.9256,
+   "took": 0.095
+  }
+ ]
+}

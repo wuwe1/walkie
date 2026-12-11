@@ -1,0 +1,24 @@
+{
+ "kind": "full",
+ "script": "这个结果不对，再检查一下。",
+ "speaker": "uncle_fu",
+ "gaps": [],
+ "pauses": [
+  {
+   "at": 1.7,
+   "silence": 0.6,
+   "text": "这个结果不对。",
+   "p_text": 0.7708,
+   "p_audio": 0.6525,
+   "took": 0.088
+  },
+  {
+   "at": 3.14,
+   "silence": null,
+   "text": "这个结果不对，再检查一下。",
+   "p_text": 0.9,
+   "p_audio": 0.9381,
+   "took": 0.108
+  }
+ ]
+}

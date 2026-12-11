@@ -1,0 +1,26 @@
+{
+ "kind": "pause",
+ "script": "把日志|按时间排个序",
+ "speaker": "vivian",
+ "gaps": [
+  1.2
+ ],
+ "pauses": [
+  {
+   "at": 1.32,
+   "silence": 1.28,
+   "text": "把日志。",
+   "p_text": 0.1213,
+   "p_audio": 0.8498,
+   "took": 0.086
+  },
+  {
+   "at": 4.0,
+   "silence": null,
+   "text": "把日志按时间排个序。",
+   "p_text": 0.7657,
+   "p_audio": 0.7858,
+   "took": 0.116
+  }
+ ]
+}

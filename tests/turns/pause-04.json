@@ -1,0 +1,26 @@
+{
+ "kind": "pause",
+ "script": "这个函数|是不是有点太长了",
+ "speaker": "eric",
+ "gaps": [
+  1.0
+ ],
+ "pauses": [
+  {
+   "at": 1.72,
+   "silence": 1.12,
+   "text": "这个函数。",
+   "p_text": 0.1264,
+   "p_audio": 0.0072,
+   "took": 0.087
+  },
+  {
+   "at": 4.0,
+   "silence": null,
+   "text": "这个函数是不是有点太长了？",
+   "p_text": 0.9678,
+   "p_audio": 0.8447,
+   "took": 0.104
+  }
+ ]
+}

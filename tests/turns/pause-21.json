@@ -1,0 +1,26 @@
+{
+ "kind": "pause",
+ "script": "我们的|备份是每天几点跑的",
+ "speaker": "vivian",
+ "gaps": [
+  1.5
+ ],
+ "pauses": [
+  {
+   "at": 1.5,
+   "silence": 1.6,
+   "text": "我们的。",
+   "p_text": 0.0473,
+   "p_audio": 0.0095,
+   "took": 0.085
+  },
+  {
+   "at": 5.18,
+   "silence": null,
+   "text": "我们的备份是每天几点跑的？",
+   "p_text": 0.8894,
+   "p_audio": 0.0214,
+   "took": 0.109
+  }
+ ]
+}

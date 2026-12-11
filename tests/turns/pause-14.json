@@ -1,0 +1,26 @@
+{
+ "kind": "pause",
+ "script": "如果|明天还下雨的话，就改成线上开会",
+ "speaker": "eric",
+ "gaps": [
+  0.6
+ ],
+ "pauses": [
+  {
+   "at": 1.4,
+   "silence": 0.78,
+   "text": "如果。",
+   "p_text": 0.0189,
+   "p_audio": 0.0057,
+   "took": 0.082
+  },
+  {
+   "at": 5.12,
+   "silence": null,
+   "text": "如果明天还下雨的话，就改成线上开会。",
+   "p_text": 0.9925,
+   "p_audio": 0.0281,
+   "took": 0.125
+  }
+ ]
+}

@@ -1,0 +1,24 @@
+{
+ "kind": "full",
+ "script": "那你先忙，我等会儿再问。",
+ "speaker": "serena",
+ "gaps": [],
+ "pauses": [
+  {
+   "at": 1.48,
+   "silence": 0.18,
+   "text": "那你先忙。",
+   "p_text": 0.0337,
+   "p_audio": 0.0075,
+   "took": 0.085
+  },
+  {
+   "at": 2.5,
+   "silence": null,
+   "text": "那你先忙，我等会儿再问。",
+   "p_text": 0.9597,
+   "p_audio": 0.0717,
+   "took": 0.118
+  }
+ ]
+}

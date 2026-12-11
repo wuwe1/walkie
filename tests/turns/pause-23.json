@@ -1,0 +1,26 @@
+{
+ "kind": "pause",
+ "script": "第一步|先把旧的数据导出来",
+ "speaker": "uncle_fu",
+ "gaps": [
+  0.6
+ ],
+ "pauses": [
+  {
+   "at": 1.24,
+   "silence": 0.62,
+   "text": "第一步。",
+   "p_text": 0.0043,
+   "p_audio": 0.7722,
+   "took": 0.079
+  },
+  {
+   "at": 3.8,
+   "silence": null,
+   "text": "第一步，先把旧的数据导出来。",
+   "p_text": 0.8276,
+   "p_audio": 0.973,
+   "took": 0.105
+  }
+ ]
+}

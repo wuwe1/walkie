@@ -1,0 +1,26 @@
+{
+ "kind": "pause",
+ "script": "我想要|一份明天的天气预报",
+ "speaker": "serena",
+ "gaps": [
+  1.0
+ ],
+ "pauses": [
+  {
+   "at": 1.08,
+   "silence": 1.2,
+   "text": "我想要。",
+   "p_text": 0.0011,
+   "p_audio": 0.973,
+   "took": 0.085
+  },
+  {
+   "at": 3.68,
+   "silence": null,
+   "text": "我想要一份明天的天气预报。",
+   "p_text": 0.9666,
+   "p_audio": 0.1357,
+   "took": 0.107
+  }
+ ]
+}

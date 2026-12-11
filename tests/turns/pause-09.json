@@ -1,0 +1,26 @@
+{
+ "kind": "pause",
+ "script": "能不能|帮我把这个文件重命名一下",
+ "speaker": "eric",
+ "gaps": [
+  0.8
+ ],
+ "pauses": [
+  {
+   "at": 1.22,
+   "silence": 0.96,
+   "text": "能不能？",
+   "p_text": 0.2599,
+   "p_audio": 0.0099,
+   "took": 0.084
+  },
+  {
+   "at": 3.8,
+   "silence": null,
+   "text": "能不能帮我把这个文件重命名一下？",
+   "p_text": 0.9589,
+   "p_audio": 0.8935,
+   "took": 0.107
+  }
+ ]
+}

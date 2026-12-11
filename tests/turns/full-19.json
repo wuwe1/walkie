@@ -1,0 +1,16 @@
+{
+ "kind": "full",
+ "script": "把刚才那段话再念一遍。",
+ "speaker": "eric",
+ "gaps": [],
+ "pauses": [
+  {
+   "at": 2.46,
+   "silence": null,
+   "text": "把刚才那段话再念一遍。",
+   "p_text": 0.2235,
+   "p_audio": 0.9875,
+   "took": 0.101
+  }
+ ]
+}

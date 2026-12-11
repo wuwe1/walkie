@@ -1,0 +1,26 @@
+{
+ "kind": "pause",
+ "script": "这个错误|好像是从昨天开始的",
+ "speaker": "vivian",
+ "gaps": [
+  0.8
+ ],
+ "pauses": [
+  {
+   "at": 1.5,
+   "silence": 0.94,
+   "text": "这个错误。",
+   "p_text": 0.2888,
+   "p_audio": 0.9008,
+   "took": 0.088
+  },
+  {
+   "at": 4.1,
+   "silence": null,
+   "text": "这个错误好像是从昨天开始的。",
+   "p_text": 0.9783,
+   "p_audio": 0.1452,
+   "took": 0.109
+  }
+ ]
+}

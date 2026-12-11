@@ -1,0 +1,16 @@
+{
+ "kind": "full",
+ "script": "今天天气怎么样？",
+ "speaker": "serena",
+ "gaps": [],
+ "pauses": [
+  {
+   "at": 1.72,
+   "silence": null,
+   "text": "今天天气怎么样？",
+   "p_text": 0.7382,
+   "p_audio": 0.0099,
+   "took": 0.088
+  }
+ ]
+}

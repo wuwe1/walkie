@@ -1,0 +1,26 @@
+{
+ "kind": "pause",
+ "script": "那就|按你说的办吧",
+ "speaker": "vivian",
+ "gaps": [
+  1.0
+ ],
+ "pauses": [
+  {
+   "at": 1.32,
+   "silence": 1.04,
+   "text": "那就。",
+   "p_text": 0.1799,
+   "p_audio": 0.0064,
+   "took": 0.082
+  },
+  {
+   "at": 3.48,
+   "silence": null,
+   "text": "那就按你说的办吧。",
+   "p_text": 0.839,
+   "p_audio": 0.2348,
+   "took": 0.106
+  }
+ ]
+}

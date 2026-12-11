@@ -1,0 +1,16 @@
+{
+ "kind": "full",
+ "script": "我们换个话题吧。",
+ "speaker": "eric",
+ "gaps": [],
+ "pauses": [
+  {
+   "at": 2.02,
+   "silence": null,
+   "text": "我们换个话题吧。",
+   "p_text": 0.9641,
+   "p_audio": 0.3933,
+   "took": 0.092
+  }
+ ]
+}

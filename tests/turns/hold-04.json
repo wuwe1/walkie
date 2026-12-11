@@ -1,0 +1,26 @@
+{
+ "kind": "hold",
+ "script": "稍等|3|我看一下屏幕上写的是什么",
+ "speaker": "eric",
+ "gaps": [
+  3.0
+ ],
+ "pauses": [
+  {
+   "at": 1.48,
+   "silence": 3.12,
+   "text": "稍等。",
+   "p_text": 0.9674,
+   "p_audio": 0.0151,
+   "took": 0.083
+  },
+  {
+   "at": 6.28,
+   "silence": null,
+   "text": "稍等，我看一下屏幕上写的是什么。",
+   "p_text": 0.931,
+   "p_audio": 0.0067,
+   "took": 0.124
+  }
+ ]
+}

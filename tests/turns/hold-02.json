@@ -1,0 +1,26 @@
+{
+ "kind": "hold",
+ "script": "你先别说|2.5|我找一下那个文件名",
+ "speaker": "serena",
+ "gaps": [
+  2.5
+ ],
+ "pauses": [
+  {
+   "at": 1.54,
+   "silence": 2.68,
+   "text": "你先别说。",
+   "p_text": 0.0035,
+   "p_audio": 0.0146,
+   "took": 0.092
+  },
+  {
+   "at": 5.34,
+   "silence": null,
+   "text": "你先别说，我找一下那个文件名。",
+   "p_text": 0.9109,
+   "p_audio": 0.5197,
+   "took": 0.126
+  }
+ ]
+}

@@ -1,0 +1,34 @@
+{
+ "kind": "pause",
+ "script": "帮我统计一下|这个月一共提交了多少次",
+ "speaker": "uncle_fu",
+ "gaps": [
+  0.6
+ ],
+ "pauses": [
+  {
+   "at": 1.98,
+   "silence": 0.7,
+   "text": "帮我统计一下。",
+   "p_text": 0.0058,
+   "p_audio": 0.9308,
+   "took": 0.09
+  },
+  {
+   "at": 3.32,
+   "silence": 0.2,
+   "text": "帮我统计一下这个月。",
+   "p_text": 0.0288,
+   "p_audio": 0.046,
+   "took": 0.107
+  },
+  {
+   "at": 5.02,
+   "silence": null,
+   "text": "帮我统计一下，这个月一共提交了多少次。",
+   "p_text": 0.9996,
+   "p_audio": 0.9885,
+   "took": 0.118
+  }
+ ]
+}

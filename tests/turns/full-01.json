@@ -1,0 +1,24 @@
+{
+ "kind": "full",
+ "script": "喂，你好，帮我看一下现在服务器的状态怎么样？",
+ "speaker": "vivian",
+ "gaps": [],
+ "pauses": [
+  {
+   "at": 1.28,
+   "silence": 0.54,
+   "text": "喂，你好。",
+   "p_text": 0.2645,
+   "p_audio": 0.5877,
+   "took": 0.085
+  },
+  {
+   "at": 4.1,
+   "silence": null,
+   "text": "喂，你好，帮我看一下现在服务器的状态怎么样。",
+   "p_text": 0.9967,
+   "p_audio": 0.9777,
+   "took": 0.12
+  }
+ ]
+}

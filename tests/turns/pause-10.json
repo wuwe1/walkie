@@ -1,0 +1,18 @@
+{
+ "kind": "pause",
+ "script": "那个|下午三点的会议提醒我一下",
+ "speaker": "dylan",
+ "gaps": [
+  1.0
+ ],
+ "pauses": [
+  {
+   "at": 4.1,
+   "silence": null,
+   "text": "那个下午三点的会议，提醒我一下。",
+   "p_text": 0.2058,
+   "p_audio": 0.9283,
+   "took": 0.116
+  }
+ ]
+}

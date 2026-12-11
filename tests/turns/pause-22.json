@@ -1,0 +1,26 @@
+{
+ "kind": "pause",
+ "script": "你看看|是不是网络的问题",
+ "speaker": "serena",
+ "gaps": [
+  0.4
+ ],
+ "pauses": [
+  {
+   "at": 1.22,
+   "silence": 0.42,
+   "text": "你看看。",
+   "p_text": 0.584,
+   "p_audio": 0.0303,
+   "took": 0.081
+  },
+  {
+   "at": 2.84,
+   "silence": null,
+   "text": "你看看，是不是网络的问题？",
+   "p_text": 0.9677,
+   "p_audio": 0.9759,
+   "took": 0.108
+  }
+ ]
+}

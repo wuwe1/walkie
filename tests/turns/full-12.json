@@ -1,0 +1,24 @@
+{
+ "kind": "full",
+ "script": "算了，先不改了。",
+ "speaker": "serena",
+ "gaps": [],
+ "pauses": [
+  {
+   "at": 1.02,
+   "silence": 0.36,
+   "text": "算了。",
+   "p_text": 0.0377,
+   "p_audio": 0.195,
+   "took": 0.084
+  },
+  {
+   "at": 2.18,
+   "silence": null,
+   "text": "算了，先不改了。",
+   "p_text": 0.7657,
+   "p_audio": 0.8817,
+   "took": 0.105
+  }
+ ]
+}

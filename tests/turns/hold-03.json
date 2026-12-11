@@ -1,0 +1,26 @@
+{
+ "kind": "hold",
+ "script": "让我想一下|4|还是用第二个方案",
+ "speaker": "uncle_fu",
+ "gaps": [
+  4.0
+ ],
+ "pauses": [
+  {
+   "at": 1.48,
+   "silence": 4.16,
+   "text": "让我想一下。",
+   "p_text": 0.0874,
+   "p_audio": 0.9505,
+   "took": 0.087
+  },
+  {
+   "at": 6.78,
+   "silence": null,
+   "text": "让我想一下，还是用第二个方案。",
+   "p_text": 0.9128,
+   "p_audio": 0.5295,
+   "took": 0.121
+  }
+ ]
+}

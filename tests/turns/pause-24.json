@@ -1,0 +1,26 @@
+{
+ "kind": "pause",
+ "script": "我在想|要不要把这个功能拆成两个",
+ "speaker": "eric",
+ "gaps": [
+  0.8
+ ],
+ "pauses": [
+  {
+   "at": 1.22,
+   "silence": 0.9,
+   "text": "我在想。",
+   "p_text": 0.0006,
+   "p_audio": 0.2566,
+   "took": 0.084
+  },
+  {
+   "at": 4.28,
+   "silence": null,
+   "text": "我在想要不要把这个功能拆成两个。",
+   "p_text": 0.1988,
+   "p_audio": 0.0892,
+   "took": 0.119
+  }
+ ]
+}

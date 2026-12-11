@@ -1,0 +1,35 @@
+{
+ "kind": "pause",
+ "script": "这个页面|在手机上|显示得不太对",
+ "speaker": "serena",
+ "gaps": [
+  1.5,
+  0.4
+ ],
+ "pauses": [
+  {
+   "at": 1.66,
+   "silence": 1.64,
+   "text": "这个页面。",
+   "p_text": 0.1597,
+   "p_audio": 0.0199,
+   "took": 0.084
+  },
+  {
+   "at": 3.88,
+   "silence": 0.4,
+   "text": "这个页面在手机上。",
+   "p_text": 0.8327,
+   "p_audio": 0.8858,
+   "took": 0.102
+  },
+  {
+   "at": 5.22,
+   "silence": null,
+   "text": "这个页面在手机上显示的不太对。",
+   "p_text": 0.994,
+   "p_audio": 0.7202,
+   "took": 0.122
+  }
+ ]
+}

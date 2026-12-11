@@ -1,0 +1,24 @@
+{
+ "kind": "full",
+ "script": "这个问题我们下次再讨论。",
+ "speaker": "dylan",
+ "gaps": [],
+ "pauses": [
+  {
+   "at": 1.32,
+   "silence": 0.32,
+   "text": "这个问题。",
+   "p_text": 0.1672,
+   "p_audio": 0.988,
+   "took": 0.08
+  },
+  {
+   "at": 2.82,
+   "silence": null,
+   "text": "这个问题，我们下次再讨论。",
+   "p_text": 0.9222,
+   "p_audio": 0.9885,
+   "took": 0.108
+  }
+ ]
+}

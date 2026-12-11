@@ -1,0 +1,18 @@
+{
+ "kind": "pause",
+ "script": "我需要|一个能比较两个文件差异的工具",
+ "speaker": "eric",
+ "gaps": [
+  0.6
+ ],
+ "pauses": [
+  {
+   "at": 4.1,
+   "silence": null,
+   "text": "我需要一个能比较两个文件差异的工具。",
+   "p_text": 0.9711,
+   "p_audio": 0.8341,
+   "took": 0.119
+  }
+ ]
+}

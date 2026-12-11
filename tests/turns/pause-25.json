@@ -1,0 +1,26 @@
+{
+ "kind": "pause",
+ "script": "关于|刚才那个报错，我有个想法",
+ "speaker": "dylan",
+ "gaps": [
+  1.0
+ ],
+ "pauses": [
+  {
+   "at": 1.22,
+   "silence": 1.22,
+   "text": "关于。",
+   "p_text": 0.0157,
+   "p_audio": 0.0992,
+   "took": 0.081
+  },
+  {
+   "at": 4.48,
+   "silence": null,
+   "text": "关于刚才那个报错，我有个想法。",
+   "p_text": 0.0053,
+   "p_audio": 0.9673,
+   "took": 0.117
+  }
+ ]
+}

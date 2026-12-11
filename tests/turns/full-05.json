@@ -1,0 +1,16 @@
+{
+ "kind": "full",
+ "script": "现在几点了？",
+ "speaker": "dylan",
+ "gaps": [],
+ "pauses": [
+  {
+   "at": 1.56,
+   "silence": null,
+   "text": "现在几点了？",
+   "p_text": 0.1298,
+   "p_audio": 0.9794,
+   "took": 0.086
+  }
+ ]
+}

@@ -1,0 +1,26 @@
+{
+ "kind": "pause",
+ "script": "帮我把|音量调小一点",
+ "speaker": "eric",
+ "gaps": [
+  1.5
+ ],
+ "pauses": [
+  {
+   "at": 1.0,
+   "silence": 1.62,
+   "text": "帮我把。",
+   "p_text": 0.0154,
+   "p_audio": 0.9708,
+   "took": 0.082
+  },
+  {
+   "at": 3.4,
+   "silence": null,
+   "text": "帮我把音量调小一点。",
+   "p_text": 0.489,
+   "p_audio": 0.8775,
+   "took": 0.11
+  }
+ ]
+}

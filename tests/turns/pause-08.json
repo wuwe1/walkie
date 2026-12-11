@@ -1,0 +1,26 @@
+{
+ "kind": "pause",
+ "script": "我觉得|这个方案还可以再简单一点",
+ "speaker": "uncle_fu",
+ "gaps": [
+  0.6
+ ],
+ "pauses": [
+  {
+   "at": 1.44,
+   "silence": 0.68,
+   "text": "我觉得。",
+   "p_text": 0.0068,
+   "p_audio": 0.1103,
+   "took": 0.079
+  },
+  {
+   "at": 4.36,
+   "silence": null,
+   "text": "我觉得这个方案还可以再简单一点。",
+   "p_text": 0.9488,
+   "p_audio": 0.9619,
+   "took": 0.11
+  }
+ ]
+}

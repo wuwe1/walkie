@@ -1,0 +1,26 @@
+{
+ "kind": "pause",
+ "script": "告诉我|现在几点了",
+ "speaker": "dylan",
+ "gaps": [
+  0.8
+ ],
+ "pauses": [
+  {
+   "at": 1.16,
+   "silence": 0.88,
+   "text": "告诉我。",
+   "p_text": 0.2103,
+   "p_audio": 0.9809,
+   "took": 0.08
+  },
+  {
+   "at": 3.0,
+   "silence": null,
+   "text": "告诉我，现在几点了？",
+   "p_text": 0.9266,
+   "p_audio": 0.8395,
+   "took": 0.098
+  }
+ ]
+}

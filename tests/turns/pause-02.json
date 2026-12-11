@@ -1,0 +1,26 @@
+{
+ "kind": "pause",
+ "script": "我想把|首页的标题改短一点",
+ "speaker": "serena",
+ "gaps": [
+  0.6
+ ],
+ "pauses": [
+  {
+   "at": 1.22,
+   "silence": 0.66,
+   "text": "我想把。",
+   "p_text": 0.0075,
+   "p_audio": 0.384,
+   "took": 0.086
+  },
+  {
+   "at": 3.2,
+   "silence": null,
+   "text": "我想把首页的标题改短一点。",
+   "p_text": 0.978,
+   "p_audio": 0.9854,
+   "took": 0.115
+  }
+ ]
+}

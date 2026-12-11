@@ -1,0 +1,26 @@
+{
+ "kind": "pause",
+ "script": "等会儿|你再提醒我喝水",
+ "speaker": "eric",
+ "gaps": [
+  0.8
+ ],
+ "pauses": [
+  {
+   "at": 1.28,
+   "silence": 1.0,
+   "text": "等会儿。",
+   "p_text": 0.1038,
+   "p_audio": 0.5588,
+   "took": 0.085
+  },
+  {
+   "at": 3.24,
+   "silence": null,
+   "text": "等会儿，你再提醒我喝水。",
+   "p_text": 0.8403,
+   "p_audio": 0.2566,
+   "took": 0.115
+  }
+ ]
+}

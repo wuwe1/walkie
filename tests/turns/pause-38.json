@@ -1,0 +1,26 @@
+{
+ "kind": "pause",
+ "script": "把这段话|翻译成英文",
+ "speaker": "uncle_fu",
+ "gaps": [
+  1.2
+ ],
+ "pauses": [
+  {
+   "at": 1.72,
+   "silence": 1.42,
+   "text": "把这段话。",
+   "p_text": 0.0003,
+   "p_audio": 0.0395,
+   "took": 0.087
+  },
+  {
+   "at": 4.8,
+   "silence": null,
+   "text": "把这段话翻译成英文。",
+   "p_text": 0.03,
+   "p_audio": 0.0078,
+   "took": 0.11
+  }
+ ]
+}

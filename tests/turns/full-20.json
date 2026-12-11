@@ -1,0 +1,16 @@
+{
+ "kind": "full",
+ "script": "没问题，就按这个来。",
+ "speaker": "dylan",
+ "gaps": [],
+ "pauses": [
+  {
+   "at": 2.08,
+   "silence": null,
+   "text": "没问题，就按这个来。",
+   "p_text": 0.6085,
+   "p_audio": 0.8171,
+   "took": 0.1
+  }
+ ]
+}

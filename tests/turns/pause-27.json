@@ -1,0 +1,26 @@
+{
+ "kind": "pause",
+ "script": "这台机器的|内存是不是快满了",
+ "speaker": "serena",
+ "gaps": [
+  1.5
+ ],
+ "pauses": [
+  {
+   "at": 1.48,
+   "silence": 1.6,
+   "text": "这台机器的。",
+   "p_text": 0.5341,
+   "p_audio": 0.9794,
+   "took": 0.093
+  },
+  {
+   "at": 4.68,
+   "silence": null,
+   "text": "这台机器的内存是不是快满了？",
+   "p_text": 0.9818,
+   "p_audio": 0.08,
+   "took": 0.116
+  }
+ ]
+}

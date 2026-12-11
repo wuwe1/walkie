@@ -1,0 +1,26 @@
+{
+ "kind": "pause",
+ "script": "帮我看一下|那个服务器的日志",
+ "speaker": "vivian",
+ "gaps": [
+  0.4
+ ],
+ "pauses": [
+  {
+   "at": 1.38,
+   "silence": 0.42,
+   "text": "帮我看一下。",
+   "p_text": 0.3791,
+   "p_audio": 0.9619,
+   "took": 0.087
+  },
+  {
+   "at": 3.32,
+   "silence": null,
+   "text": "帮我看一下那个服务器的日志。",
+   "p_text": 0.8884,
+   "p_audio": 0.9042,
+   "took": 0.107
+  }
+ ]
+}

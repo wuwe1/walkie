@@ -1,0 +1,26 @@
+{
+ "kind": "pause",
+ "script": "就是说|我们先不改数据库",
+ "speaker": "vivian",
+ "gaps": [
+  1.2
+ ],
+ "pauses": [
+  {
+   "at": 1.08,
+   "silence": 1.38,
+   "text": "就是说。",
+   "p_text": 0.0286,
+   "p_audio": 0.983,
+   "took": 0.082
+  },
+  {
+   "at": 3.56,
+   "silence": null,
+   "text": "就是说，我们先不改数据库。",
+   "p_text": 0.9719,
+   "p_audio": 0.7434,
+   "took": 0.115
+  }
+ ]
+}

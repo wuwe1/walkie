@@ -1,0 +1,16 @@
+{
+ "kind": "backchannel",
+ "script": "嗯嗯。",
+ "speaker": "vivian",
+ "gaps": [],
+ "pauses": [
+  {
+   "at": 1.06,
+   "silence": null,
+   "text": "嗯嗯。",
+   "p_text": 0.4564,
+   "p_audio": 0.0199,
+   "took": 0.117
+  }
+ ]
+}

@@ -1,0 +1,26 @@
+{
+ "kind": "pause",
+ "script": "我刚才说的|那个问题你记下来了吗",
+ "speaker": "dylan",
+ "gaps": [
+  0.8
+ ],
+ "pauses": [
+  {
+   "at": 1.56,
+   "silence": 0.96,
+   "text": "我刚才说的。",
+   "p_text": 0.0043,
+   "p_audio": 0.6067,
+   "took": 0.093
+  },
+  {
+   "at": 3.94,
+   "silence": null,
+   "text": "我刚才说的那个问题，你记下来了吗？",
+   "p_text": 0.9834,
+   "p_audio": 0.2492,
+   "took": 0.12
+  }
+ ]
+}

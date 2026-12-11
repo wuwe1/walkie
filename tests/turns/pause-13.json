@@ -1,0 +1,34 @@
+{
+ "kind": "pause",
+ "script": "你帮我找一下|上周写的那份文档",
+ "speaker": "uncle_fu",
+ "gaps": [
+  0.4
+ ],
+ "pauses": [
+  {
+   "at": 5.76,
+   "silence": 2.5,
+   "text": "你帮我找一下。",
+   "p_text": 0.735,
+   "p_audio": 0.9605,
+   "took": 0.099
+  },
+  {
+   "at": 9.38,
+   "silence": 0.8,
+   "text": "你帮我找一下，上周写的。",
+   "p_text": 0.6816,
+   "p_audio": 0.2566,
+   "took": 0.129
+  },
+  {
+   "at": 11.36,
+   "silence": null,
+   "text": "你帮我找一下，上周写的那份文档。",
+   "p_text": 0.9572,
+   "p_audio": 0.0091,
+   "took": 0.156
+  }
+ ]
+}

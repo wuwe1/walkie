@@ -1,0 +1,16 @@
+{
+ "kind": "full",
+ "script": "谢谢你。",
+ "speaker": "vivian",
+ "gaps": [],
+ "pauses": [
+  {
+   "at": 1.16,
+   "silence": null,
+   "text": "谢谢你。",
+   "p_text": 0.5706,
+   "p_audio": 0.9008,
+   "took": 0.081
+  }
+ ]
+}

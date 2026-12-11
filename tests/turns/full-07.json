@@ -1,0 +1,16 @@
+{
+ "kind": "full",
+ "script": "你刚才说什么？",
+ "speaker": "serena",
+ "gaps": [],
+ "pauses": [
+  {
+   "at": 1.54,
+   "silence": null,
+   "text": "你刚才说什么？",
+   "p_text": 0.0259,
+   "p_audio": 0.9283,
+   "took": 0.089
+  }
+ ]
+}

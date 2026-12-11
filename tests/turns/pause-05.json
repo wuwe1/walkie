@@ -1,0 +1,26 @@
+{
+ "kind": "pause",
+ "script": "把测试|再跑一遍",
+ "speaker": "dylan",
+ "gaps": [
+  1.2
+ ],
+ "pauses": [
+  {
+   "at": 1.18,
+   "silence": 1.34,
+   "text": "把测试。",
+   "p_text": 0.0362,
+   "p_audio": 0.9843,
+   "took": 0.079
+  },
+  {
+   "at": 3.1,
+   "silence": null,
+   "text": "把测试再跑一遍。",
+   "p_text": 0.5867,
+   "p_audio": 0.9634,
+   "took": 0.101
+  }
+ ]
+}
