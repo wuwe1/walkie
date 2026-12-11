@@ -6,7 +6,7 @@
 页面是自己写的（web/），/ 给页面，/ws 给 WebSocket。不用 Pipecat 的 prebuilt 网页和 runner：prebuilt
 断线从不重连、播放没有 jitter buffer；runner 要 bot() 写在 __main__ 里，还要覆盖它的 /start。
 
-一句话的路线：VAD 切出来，ASR 识别，交给前台（front）接话，再连同前台的处理结果交给桥（bridge），
+一轮话的路线：turn 判断（turns）等用户说完、整轮识别，交给前台（front）接话，再连同前台的处理结果交给桥（bridge），
 会话用 `walkie next` 取走，用 `walkie reply` / `walkie task` 回话。会话不在这个进程里，
 所以电话那头可以是任何会跑命令的东西（比如一个 Claude Code 会话）。
 
@@ -39,8 +39,9 @@ from walkie.bridge import Bridge, BridgeError, Usage, speakable
 from walkie.call import Call
 from walkie.floor import Floor, Speech, Spoken, Utterance, sentences
 from walkie.front import CANNED, GREETING, Front
-from walkie.qwen import VOICES, Qwen3ASRService, Qwen3TTSService, can, load_models, voices
+from walkie.qwen import VOICES, Qwen3TTSService, can, load_models, voices
 from walkie.transport import PhoneSerializer, PhoneTransport
+from walkie.turns import VAD_STOP_S, Judge, Turns
 
 WEB = Path(__file__).parent / "web"
 PORT = int(os.environ.get("WALKIE_PORT", "7860"))
@@ -50,13 +51,13 @@ LEAD_S = float(os.environ.get("WALKIE_LEAD_S", "0.5"))
 # 断线后等几秒重连（见 call.Call）：这期间接上来还是同一通电话，会话收不到 ended / connected
 GRACE_S = float(os.environ.get("WALKIE_GRACE_S", "15"))
 
-ASR = TTS = None  # main() 里加载
+TTS = JUDGE = None  # main() 里加载
 voice = ""  # 下一通电话也沿用；重启服务回到 WALKIE_VOICE
 
 bridge = Bridge()
 front = Front(key=os.environ.get("DEEPSEEK_API_KEY"))
 call: Call | None = None  # 同一时间只有一通电话
-_turn = asyncio.Lock()  # 一句一句来：前台的回复和交给会话的顺序都跟用户说的顺序一致
+_turn = asyncio.Lock()  # 一轮一轮来：前台的回复和交给会话的顺序都跟用户说的顺序一致
 _background: set[asyncio.Task] = set()
 
 
@@ -80,7 +81,7 @@ async def say(items: list[Speech]) -> None:
 
 
 async def heard(text: str) -> None:
-    """用户说完一句：前台先接话，再连同前台的处理结果交给会话。"""
+    """用户说完一轮：前台先接话，再连同前台的处理结果交给会话。"""
     async with _turn:
         mine = Utterance()
         at = 0
@@ -161,9 +162,9 @@ async def ws(websocket: WebSocket):
     pipeline = Pipeline(
         [
             transport.input(),
-            # stop_secs：停顿多久算说完。太短会把一句话切成两半，太长回得慢
-            VADProcessor(vad_analyzer=SileroVADAnalyzer(params=VADParams(stop_secs=0.6))),
-            Qwen3ASRService(model=ASR),
+            # 停顿 0.2s 只是触发一次判断；说完没有由 Turns 定
+            VADProcessor(vad_analyzer=SileroVADAnalyzer(params=VADParams(stop_secs=VAD_STOP_S))),
+            Turns(judge=JUDGE),
             floor,
             Qwen3TTSService(model=TTS, voice=voice),
             transport.output(),
@@ -301,7 +302,7 @@ async def serve():
 
 
 def main():
-    global ASR, TTS, voice
+    global TTS, JUDGE, voice
     quiet_logs()
     if not 0 <= LEAD_S <= 2:
         raise SystemExit(f"WALKIE_LEAD_S={LEAD_S}：要在 0 到 2 秒之间，0.3 到 0.5 比较合适")
@@ -312,7 +313,9 @@ def main():
     voice = os.environ.get("WALKIE_VOICE", voices()[0])
     if voice not in voices():
         raise SystemExit(f"WALKIE_VOICE={voice} 不在 {VOICES} 里，可选：{', '.join(voices())}")
-    ASR, TTS = load_models()
+    asr, TTS = load_models()
+    JUDGE = Judge(asr)
+    JUDGE.warm()
     can(TTS, voice, CANNED)
     logger.info("模型已加载，短句已预合成")
     asyncio.run(serve())

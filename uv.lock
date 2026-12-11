@@ -1440,8 +1440,10 @@ dependencies = [
     { name = "aiohttp" },
     { name = "fastapi" },
     { name = "mlx-audio" },
+    { name = "onnxruntime" },
     { name = "pipecat-ai", extra = ["websocket"] },
     { name = "soundfile" },
+    { name = "tokenizers" },
     { name = "uvicorn" },
 ]
 
@@ -1455,8 +1457,10 @@ requires-dist = [
     { name = "aiohttp", specifier = ">=3.14.5" },
     { name = "fastapi" },
     { name = "mlx-audio" },
+    { name = "onnxruntime" },
     { name = "pipecat-ai", extras = ["silero", "websocket"], specifier = "==1.8.1" },
     { name = "soundfile", specifier = ">=0.14.0" },
+    { name = "tokenizers" },
     { name = "uvicorn" },
 ]
 

@@ -8,9 +8,11 @@ dependencies = [
     "aiohttp>=3.14.5",
     "fastapi",
     "mlx-audio",
+    "onnxruntime",  # turn 判断：Smart Turn 和 FireRed EoT 都是 ONNX
     # 钉死：通话页手写 protobuf（web/protobuf.js），send-ahead 覆盖了一个私有方法，升级要单独做、单独测
     "pipecat-ai[silero,websocket]==1.8.1",
     "soundfile>=0.14.0",
+    "tokenizers",  # FireRed EoT 的分词；不引 transformers，起得快
     "uvicorn",
 ]
 

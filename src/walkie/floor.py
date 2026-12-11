@@ -1,4 +1,4 @@
-"""谁在说话：用户一开口就打断正在念的；用户说着的时候，新来的话先排着。
+"""谁在说话：用户真要说话了（BargeIn）就打断正在念的；用户这一轮还没说完，新来的话先排着。
 
 念的东西一句一句排进 TTS，每句后面跟一个 Said 标记。标记跟着这句的音频走：TTS 和输出 transport 都按顺序
 处理非系统帧，所以 Said 到达 transport.output 后面的 Spoken 时，这句的音频已经发给手机了（send-ahead 下
@@ -15,10 +15,11 @@ from pipecat.frames.frames import (
     Frame,
     OutputTransportMessageUrgentFrame,
     StartFrame,
+    SystemFrame,
     TranscriptionFrame,
     TTSSpeakFrame,
-    VADUserStartedSpeakingFrame,
-    VADUserStoppedSpeakingFrame,
+    UserStartedSpeakingFrame,
+    UserStoppedSpeakingFrame,
 )
 from pipecat.processors.frame_processor import FrameDirection, FrameProcessor
 
@@ -67,8 +68,15 @@ class Said(DataFrame):
         self.speech = speech
 
 
+class BargeIn(SystemFrame):
+    """用户真要说话了（不只是附和）：打断正在念的。"""
+
+
 class Floor(FrameProcessor):
-    """放在 ASR 和 TTS 之间。识别出的话交给 on_heard，也告诉页面；要念的话从 speak() 进来。"""
+    """放在 turn 判断（turns.Turns）和 TTS 之间。说完的一轮交给 on_heard，也告诉页面；要念的话从 speak() 进来。
+
+    用户这一轮里：正在念的接着念（可能只是附和），新的先排着；BargeIn 来了才打断。这一轮结束再念排着的。
+    """
 
     def __init__(
         self,
@@ -82,7 +90,8 @@ class Floor(FrameProcessor):
         self._on_spoken = on_spoken
         self._on_cut = on_cut
         self._started = asyncio.Event()
-        self._user_speaking = False
+        self._in_turn = False  # 用户这一轮还没结束
+        self._barged = False
         self._held: list[Speech] = []  # 用户正说着，先排着
         self._out: list[Speech] = []  # 交给 TTS 了，还没等到 Said
         self._tasks: set[asyncio.Task] = set()
@@ -94,7 +103,7 @@ class Floor(FrameProcessor):
             except TimeoutError:
                 return  # 这条连接没起来，等重连后的那条
         items = [s for s in items if s.utterance.cut_at is None]
-        if self._user_speaking:
+        if self._in_turn and (self._barged or not self._out):
             self._held += items
         else:
             await self._dispatch(items)
@@ -121,15 +130,18 @@ class Floor(FrameProcessor):
             self._tasks.add(task)
             task.add_done_callback(self._tasks.discard)
             return  # 原帧不往下传：TranscriptionFrame 也是 TextFrame，传下去 TTS 会把用户的话念一遍
-        if isinstance(frame, VADUserStartedSpeakingFrame):
-            self._user_speaking = True
+        if isinstance(frame, BargeIn):
+            self._barged = True
             self._cut()
-            await self.broadcast_interruption()
+            await self.broadcast_interruption()  # 也清掉手机上 send-ahead 攒着的
+            return
+        if isinstance(frame, UserStartedSpeakingFrame):
+            self._in_turn, self._barged = True, False
         await self.push_frame(frame, direction)
         if isinstance(frame, StartFrame):
             self._started.set()
-        elif isinstance(frame, VADUserStoppedSpeakingFrame):
-            self._user_speaking = False
+        elif isinstance(frame, UserStoppedSpeakingFrame):
+            self._in_turn = False
             held, self._held = self._held, []
             await self._dispatch([s for s in held if s.utterance.cut_at is None])
 

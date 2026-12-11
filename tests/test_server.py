@@ -9,13 +9,14 @@ from pathlib import Path
 
 import aiohttp
 import uvicorn
-from pipecat.frames.frames import TranscriptionFrame, TTSAudioRawFrame, VADUserStartedSpeakingFrame
+from pipecat.frames.frames import TranscriptionFrame, TTSAudioRawFrame
 from pipecat.services.settings import TTSSettings
 from pipecat.services.tts_service import TTSService
 
 from fake_deepseek import deepseek
 from walkie import server
 from walkie.bridge import Bridge
+from walkie.floor import BargeIn
 from walkie.front import FILLER, GREETING, Front
 
 GRACE = 0.5
@@ -280,7 +281,7 @@ def test_task_say_is_spoken_and_unspeakable_text_is_refused():
 
 
 def test_an_interrupted_reply_comes_back_with_where_it_stopped():
-    """用户开口打断：没念完的句子丢掉，会话收到原消息，带 walkie/interruptedAt（念到第几个字）。"""
+    """用户真要说话了（BargeIn）：没念完的句子丢掉，会话收到原消息，带 walkie/interruptedAt（念到第几个字）。"""
 
     async def go():
         async with running() as (http, base, local):
@@ -291,7 +292,7 @@ def test_an_interrupted_reply_comes_back_with_where_it_stopped():
                 async with local.post("http://walkie/reply", data="第一句。第二句。第三句。".encode()) as r:
                     m = (await r.json())["message"]
                 await asyncio.sleep(0.45)  # 第一句念完，第二句还在合成
-                await server.call.conn.worker.queue_frame(VADUserStartedSpeakingFrame())
+                await server.call.conn.worker.queue_frame(BargeIn())
                 [receipt] = [e["message"] for e in await take(local)]
                 assert receipt["messageId"] == m["messageId"]
                 assert receipt["metadata"] == {"walkie/interruptedAt": len("第一句。")}

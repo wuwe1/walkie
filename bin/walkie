@@ -9,6 +9,7 @@ case "$1" in
     # 在 nix develop 里跑
     set -e
     cd "$ROOT" && uv sync
+    "$ROOT/.venv/bin/python" -I -m walkie.models  # turn 判断用的 FireRed 模型，进 $WALKIE_STATE/models，校验 sha256
     echo "装好了：.venv" ;;
   serve)
     # 手机经 https://<本机>.ts.net 进来：Safari 只在 HTTPS 页面里给麦克风。
@@ -31,7 +32,7 @@ case "$1" in
   next|reply|task|status|voice)
     exec "$ROOT/.venv/bin/python" -I -m walkie.cli "$@" ;;
   *) echo "用法: walkie <子命令>
-  setup        装依赖（在 nix develop 里跑）
+  setup        装依赖、下载模型（在 nix develop 里跑）
   serve        起通话服务（127.0.0.1:\${WALKIE_PORT:-7860}，手机经 tailscale serve 的 HTTPS 进来）
   design-voices [名字...]  生成音色（参考录音）存进 voices/；不给名字就全部生成
   bench [--n 次数]  量说完到第一声的延迟（对着另起的测试服务跑，别对着正在用的）
