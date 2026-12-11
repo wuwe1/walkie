@@ -1,6 +1,7 @@
-"""量从说完到听到第一声要多久：合成一句问话，像通话页那样连 /ws 实时播出去，自己当 agent 回一句固定的话。
+"""量从说完到听到第一声要多久：合成一句问话，像通话页那样连 /ws 实时播出去，自己当会话回一句固定的话。
 
-量的是管线（VAD、ASR、TTS、send-ahead），不含 agent 想的时间。最后把回话识别一遍，确认量到的是回话。
+量的是管线（VAD、ASR、TTS、send-ahead），不含会话想的时间。顺便核对：每一句都到了会话，会话的话原样念了。
+最后把收到的声音识别一遍，确认量到的是回话。
 
 会连 /ws、会从 agent 接口取事件：别对着正在用的服务跑，会把通话和事件抢走（正在通话时直接拒绝）。
 另起一个服务来测，voices 可以链到正在用的那份：
@@ -37,12 +38,12 @@ def to_pcm(audio: np.ndarray, rate: int) -> np.ndarray:
     return (np.clip(resample_poly(audio, RATE, rate), -1, 1) * 32767).astype(np.int16)
 
 
-def question() -> tuple[np.ndarray, float]:
+def question(text: str = QUESTION) -> tuple[np.ndarray, float]:
     """合成问话，前面垫一秒静音；返回 16k PCM 和说完的时刻（最后一个有声音的采样）。"""
     from mlx_audio.tts.utils import load_model
 
     tts = load_model(QUESTION_MODEL)
-    gen = tts.generate_custom_voice(text=QUESTION, speaker="Dylan", language="Chinese")
+    gen = tts.generate_custom_voice(text=text, speaker="Dylan", language="Chinese")
     pcm = np.concatenate([np.zeros(RATE, np.int16), to_pcm(np.concatenate([np.array(r.audio) for r in gen]), tts.sample_rate)])
     return pcm, (np.flatnonzero(np.abs(pcm) > LOUD)[-1] + 1) / RATE
 
@@ -71,6 +72,11 @@ def lead(frames: Frames) -> float:
     return best
 
 
+def quantile(xs: list[float], q: float) -> float:
+    """排好序的 xs 的 q 分位（最近秩）。"""
+    return xs[min(len(xs) - 1, max(0, int(np.ceil(q * len(xs))) - 1))]
+
+
 def audio_frame(pcm: np.ndarray) -> bytes:
     f = pb.Frame()
     f.audio.audio = pcm.tobytes()
@@ -85,10 +91,16 @@ def hangup_frame() -> bytes:
     return f.SerializeToString()
 
 
-async def listen(ws, got: Frames):
+async def listen(ws, got: Frames, page: list[dict]):
+    """收音频，也收给页面的消息（heard：听到的；say：要念的）。"""
     async for m in ws:
-        if m.type == aiohttp.WSMsgType.BINARY and (f := pb.Frame.FromString(m.data)).WhichOneof("frame") == "audio":
+        if m.type != aiohttp.WSMsgType.BINARY:
+            continue
+        f = pb.Frame.FromString(m.data)
+        if f.WhichOneof("frame") == "audio":
             got.append((time.monotonic(), np.frombuffer(f.audio.audio, dtype=np.int16), f.audio.sample_rate))
+        elif f.WhichOneof("frame") == "message":
+            page.append({**json.loads(f.message.data), "at": time.monotonic()})
 
 
 async def ask(ws, got: Frames, pcm: np.ndarray, speech_end: float, seconds: float) -> tuple[float, Frames]:
@@ -103,54 +115,83 @@ async def ask(ws, got: Frames, pcm: np.ndarray, speech_end: float, seconds: floa
     return said_at, [f for f in got[start:] if f[0] > said_at]
 
 
-async def agent(s: aiohttp.ClientSession):
-    """听到什么都回 REPLY。短轮询：长轮询挂着时被取消，服务端还在等，下一个事件会被它拿走。"""
+async def agent(s: aiohttp.ClientSession, heard: list[dict]):
+    """收到用户的每句话都回 REPLY。"""
     while True:
-        async with s.get("http://walkie/wait?timeout=1", timeout=aiohttp.ClientTimeout(total=5)) as r:
+        async with s.get("http://walkie/next?timeout=30", timeout=aiohttp.ClientTimeout(total=40)) as r:
             body = await r.text()
-        if any(json.loads(line)["t"] == "heard" for line in body.splitlines()):
-            async with s.post("http://walkie/say", data=REPLY.encode()) as r:
-                r.raise_for_status()
+        for line in body.splitlines():
+            if (m := json.loads(line).get("message", {})).get("role") == "ROLE_USER":
+                heard.append(m)
+                async with s.post("http://walkie/reply", data=REPLY.encode()) as r:
+                    r.raise_for_status()
 
 
-async def call(pcm: np.ndarray, speech_end: float, n: int, seconds: float) -> list[tuple[float, Frames]]:
+async def call(pcm: np.ndarray, speech_end: float, n: int, seconds: float):
     async with aiohttp.ClientSession(connector=aiohttp.UnixConnector(path=str(SOCK))) as local:
         async with local.get("http://walkie/status") as r:
-            if (await r.json())["in_call"]:
+            if (await r.json())["call"]:
                 raise SystemExit(f"{SOCK} 那个服务正在通话：另起一个服务来测（见 walkie/bench.py 开头）")
-        helper = asyncio.create_task(agent(local))
+        heard: list[dict] = []
+        helper = asyncio.create_task(agent(local, heard))
         async with aiohttp.ClientSession() as http, http.ws_connect(f"ws://127.0.0.1:{PORT}/ws") as ws:
             got: Frames = []
-            reader = asyncio.create_task(listen(ws, got))
+            page: list[dict] = []
+            reader = asyncio.create_task(listen(ws, got, page))
             replies = [await ask(ws, got, pcm, speech_end, seconds) for _ in range(n)]
             await ws.send_bytes(hangup_frame())
             reader.cancel()
         if helper.done():
-            helper.result()  # agent 出错了就报出来，不当成"没听到回话"
+            helper.result()  # 会话出错了就报出来，不当成"没听到回话"
         helper.cancel()
-    return replies
+    return replies, heard, page
+
+
+def check(heard: list[dict], page: list[dict], n: int) -> list[str]:
+    """每一句都到了会话；会话的话原样念了。返回不对的地方。页面按顺序收到每一句要念的话（say）。"""
+    problems = [] if len(heard) == n else [f"问了 {n} 遍，会话收到 {len(heard)} 句"]
+    said = [m["say"] for m in page if "say" in m]
+    for k, m in enumerate(heard, 1):
+        for who, want in (("会话", REPLY),):
+            got = ""
+            while said and len(got) < len(want) and want.startswith(got + said[0]):
+                got += said.pop(0)
+            if got != want:
+                problems.append(f"第 {k} 句：{who}该念「{want}」，念的是「{got}」，接着是 {said[:2]}")
+    if said:
+        problems.append(f"多念了 {said}")
+    return problems
 
 
 def main():
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     p.add_argument("--n", type=int, default=3, help="同一通电话里问几遍（默认 3）")
     p.add_argument("--listen", type=float, default=10, help="每遍从开口算听多少秒（默认 10）")
+    p.add_argument("--question", default=QUESTION, help="问话的文字；中间有停顿的话，VAD 会切成几句")
     args = p.parse_args()
 
-    pcm, speech_end = question()
+    pcm, speech_end = question(args.question)
     print(f"问话 {len(pcm) / RATE:.2f}s，{speech_end:.2f}s 说完；连 127.0.0.1:{PORT}", flush=True)
-    replies = asyncio.run(call(pcm, speech_end, args.n, args.listen))
+    replies, heard, page = asyncio.run(call(pcm, speech_end, args.n, args.listen))
     firsts = []
     for k, (said_at, frames) in enumerate(replies, 1):
         frame_s, sound_s = first_sound(frames, said_at)
+        front = heard[k - 1]["metadata"]["walkie/front"]["handled"] if k <= len(heard) else "?"
         if sound_s is None:
-            print(f"第 {k} 遍：没听到回话")
+            print(f"第 {k} 遍：没听到回话（前台 {front}）")
             continue
         firsts.append(sound_s)
-        print(f"第 {k} 遍：说完到第一帧 {frame_s:.2f}s、第一声 {sound_s:.2f}s，音频最多提前 {lead(frames):.2f}s 到")
+        # 页面收到 heard 的时刻就是识别完的时刻：之后的部分是前台和 TTS 的
+        heard_at = next((m["at"] for m in page if "heard" in m and m["at"] > said_at), None)
+        after = f"，听完到第一声 {said_at + sound_s - heard_at:.2f}s" if heard_at else ""
+        print(f"第 {k} 遍：说完到第一帧 {frame_s:.2f}s、第一声 {sound_s:.2f}s{after}，"
+              f"音频最多提前 {lead(frames):.2f}s 到（前台 {front}）")
     if not firsts:
         raise SystemExit("一遍都没听到回话")
-    print(f"说完到第一声，中位 {sorted(firsts)[len(firsts) // 2]:.2f}s")
+    firsts.sort()
+    print(f"说完到第一声：p50 {quantile(firsts, 0.5):.2f}s，p90 {quantile(firsts, 0.9):.2f}s（{len(firsts)} 遍）")
+    problems = check(heard, page, args.n)
+    print("\n".join(problems) if problems else "每一句都到了会话；会话的话原样念了")
 
     from mlx_audio.stt import load as load_stt
 

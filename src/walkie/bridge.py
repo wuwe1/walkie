@@ -1,0 +1,263 @@
+"""和会话之间的桥：数据照 A2A 1.0 的子集，传输倒过来，walkie 当服务端，会话用 `walkie next` 拉取。
+
+取的子集：Message（ROLE_USER / ROLE_AGENT，parts 只有 text）、Task（id、contextId、status、metadata）、
+TaskStatusUpdateEvent。JSON 照 ProtoJSON：字段 camelCase，枚举是大写字符串。一通电话一个 contextId。
+walkie 自己只加三个 metadata 键：walkie/front、walkie/interruptedAt、walkie/title。
+
+只用标准库：CLI（walkie.cli）也引用这里的错误码。
+"""
+
+import asyncio
+import itertools
+import re
+import time
+import uuid
+from collections.abc import Awaitable, Callable
+from dataclasses import dataclass, field
+from datetime import datetime
+
+
+class BridgeError(Exception):
+    """会话这一侧的错。exit 是 CLI 的退出码，status 是 HTTP 状态码。"""
+
+    exit = 1
+    status = 500
+
+
+class Usage(BridgeError):
+    exit, status = 2, 400
+
+
+class BadTransition(BridgeError):
+    exit, status = 3, 409
+
+
+class NoSuchTask(BridgeError):
+    exit, status = 4, 404
+
+
+class NotInCall(BridgeError):
+    exit, status = 5, 409
+
+
+# 念不出来的东西：代码（反引号、代码块）和链接
+_UNSPEAKABLE = re.compile(r"`|\b[a-z][a-z0-9+.-]*://|\bwww\.", re.IGNORECASE)
+
+
+def speakable(text: str) -> str:
+    """要念出来的文字过一道硬闸，过不了就是用法错。"""
+    if not text.strip():
+        raise Usage("没有要念的字")
+    if hit := _UNSPEAKABLE.search(text):
+        raise Usage(f"这是要念出来的，用口语说；代码和链接留在终端里（这里有 {hit.group()!r}）")
+    return text
+
+
+WORKING = "TASK_STATE_WORKING"
+INPUT_REQUIRED = "TASK_STATE_INPUT_REQUIRED"
+COMPLETED = "TASK_STATE_COMPLETED"
+FAILED = "TASK_STATE_FAILED"
+CANCELED = "TASK_STATE_CANCELED"
+STATES = {"working": WORKING, "input-required": INPUT_REQUIRED, "completed": COMPLETED, "failed": FAILED, "canceled": CANCELED}
+TERMINAL = {COMPLETED, FAILED, CANCELED}
+# 给前台看的状态名
+SPOKEN_STATE = {WORKING: "进行中", INPUT_REQUIRED: "在等用户回答", COMPLETED: "已完成", FAILED: "失败了", CANCELED: "已取消"}
+TITLE_MAX = 8  # 字；前台报进度时念它
+
+
+def now_iso() -> str:
+    return datetime.now().astimezone().isoformat(timespec="seconds")
+
+
+def text_message(role: str, text: str, context_id: str | None, **extra) -> dict:
+    m = {"messageId": f"m-{uuid.uuid4().hex[:12]}", "role": role, "parts": [{"text": text}], **extra}
+    if context_id:
+        m["contextId"] = context_id
+    return m
+
+
+@dataclass(eq=False)
+class Task:
+    id: str
+    title: str
+    context_id: str | None
+    state: str = WORKING
+    started: float = field(default_factory=time.monotonic)
+    timestamp: str = field(default_factory=now_iso)
+    message: dict | None = None  # 最后一条状态文字（--say）
+
+    def a2a(self) -> dict:
+        status = {"state": self.state, "timestamp": self.timestamp}
+        if self.message:
+            status["message"] = self.message
+        t = {"id": self.id, "status": status, "metadata": {"walkie/title": self.title}}
+        if self.context_id:
+            t["contextId"] = self.context_id
+        return t
+
+
+class Bridge:
+    """通话状态、Task 和发给会话的消息，都在内存里；walkie 重启就没了。"""
+
+    def __init__(self):
+        self.context_id: str | None = None  # 正在通话时才有
+        self.tasks: dict[str, Task] = {}
+        self.session: str | None = None  # 最近来取消息的会话（CLAUDE_CODE_SESSION_ID）
+        self._outbox: list[dict] = []
+        self._changed = asyncio.Event()  # 来了消息，或者来了新的 next
+        self._takers = 0  # 每来一个 next 加一；只有最新的那个能取走消息
+        self._waiting = 0
+        self._left_at: float | None = None  # 上一个 next 什么时候走的
+        self._task_ids = itertools.count(1)
+        self._calls = itertools.count(1)
+
+    # 通话
+
+    def start_call(self) -> None:
+        self.context_id = f"c-{datetime.now():%Y%m%d}-{next(self._calls)}"
+        self._post({"call": {"contextId": self.context_id, "state": "connected"}})
+
+    def end_call(self) -> None:
+        self._post({"call": {"contextId": self.context_id, "state": "ended"}})
+        self.context_id = None
+
+    # 消息
+
+    def user_message(self, text: str, front: dict) -> dict:
+        """用户说的一句话，连同前台怎么处理的，交给会话。"""
+        extra = {"metadata": {"walkie/front": front}}
+        asking = [t for t in self.tasks.values() if t.state == INPUT_REQUIRED]
+        if len(asking) == 1:  # 照 A2A：带上 taskId 就是在继续这个任务；不止一个就由会话自己对上
+            extra["taskId"] = asking[0].id
+        m = text_message("ROLE_USER", text, self.context_id, **extra)
+        self._post({"message": m})
+        return m
+
+    def agent_message(self, text: str) -> dict:
+        """会话要说的一句话（walkie reply）。只记下来、回给会话，不再发回给它。"""
+        if self.context_id is None:
+            raise NotInCall("现在没在通话，不排队；等 walkie next 收到 connected 再说")
+        return text_message("ROLE_AGENT", speakable(text), self.context_id)
+
+    def interrupted(self, message: dict, at: int) -> None:
+        """会话的话念到第 at 个字时被用户打断：把原消息带上 walkie/interruptedAt 回给会话。"""
+        self._post({"message": {**message, "metadata": {**message.get("metadata", {}), "walkie/interruptedAt": at}}})
+
+    # Task
+
+    def new_task(self, title: str, say: str | None = None) -> tuple[Task, dict | None]:
+        title = title.strip()
+        if not title:
+            raise Usage("要给任务一个标题")
+        if len(title) > TITLE_MAX:
+            raise Usage(f"标题最多 {TITLE_MAX} 个字，前台报进度时念它")
+        speakable(title)
+        said = self._say(say)
+        task = Task(f"t-{next(self._task_ids)}", title, self.context_id)
+        self.tasks[task.id] = task
+        return task, self._status(task, WORKING, said)
+
+    def update_task(self, task_id: str, state: str, say: str | None = None) -> dict:
+        """改 Task 的状态，返回 TaskStatusUpdateEvent。先查完所有的错再改，错了什么也不变。"""
+        if state not in STATES:
+            raise Usage(f"状态只能是 {' | '.join(STATES)}")
+        state = STATES[state]
+        if state == INPUT_REQUIRED and not say:
+            raise Usage("input-required 要带 --say：那就是要问用户的话")
+        task = self.tasks.get(task_id)
+        if task is None:
+            raise NoSuchTask(f"没有任务 {task_id}（walkie 重启过的话，任务就没了）；walkie status 列出现有的")
+        if task.state in TERMINAL:
+            raise BadTransition(f"{task_id} 已经是 {task.state}，终态不能再改；要接着做就开个新任务")
+        said = self._say(say)
+        return self._status(task, state, said)
+
+    def _say(self, say: str | None) -> str | None:
+        if say is None:
+            return None
+        speakable(say)
+        if self.context_id is None:
+            raise NotInCall("现在没在通话，--say 念不出去；不带 --say 再试")
+        return say
+
+    def _status(self, task: Task, state: str, say: str | None) -> dict:
+        task.state, task.timestamp = state, now_iso()
+        if say is not None:
+            task.message = text_message("ROLE_AGENT", say, self.context_id, taskId=task.id)
+        status = task.a2a()["status"]
+        if say is None:
+            status.pop("message", None)
+        event = {"taskId": task.id, "status": status}
+        if task.context_id:
+            event["contextId"] = task.context_id
+        return {"statusUpdate": event}
+
+    # 给前台看的
+
+    def brief(self) -> str:
+        """Task 列表和会话在不在，给前台回答进度用。"""
+        now = time.monotonic()
+        lines = []
+        for t in self.tasks.values():
+            line = f"- {t.id}「{t.title}」{SPOKEN_STATE[t.state]}，开始了 {_ago(now - t.started)}"
+            if t.message:
+                line += f"；最后一句：{t.message['parts'][0]['text']}"
+            lines.append(line)
+        if self._waiting:
+            agent = "正在等消息"
+        elif self._left_at is not None:
+            agent = f"{_ago(now - self._left_at)}前取走了消息，可能在忙"
+        else:
+            agent = "还没连上"
+        return "任务：\n" + ("\n".join(lines) or "（没有）") + f"\n助手：{agent}"
+
+    # 会话来取
+
+    def _post(self, item: dict) -> None:
+        self._outbox.append(item)
+        self._changed.set()
+
+    async def take(self, timeout: float, session: str | None = None,
+                   gone: Callable[[], Awaitable[bool]] | None = None) -> list[dict]:
+        """阻塞到有消息，一次取走攒下的全部；超时返回空。
+
+        同一时间只认最新的一个：新来的 next 会让还挂着的那个空手返回。gone 报告取消息的那头已经断开
+        （比如后台命令被杀了）：断开的不取，免得消息发给一个没人收的连接。
+        """
+        self._takers += 1
+        mine = self._takers
+        if session:
+            self.session = session
+        loop = asyncio.get_running_loop()
+        deadline = loop.time() + timeout
+        self._waiting += 1
+        self._changed.set()
+        try:
+            while True:
+                if mine != self._takers or (gone and await gone()):
+                    return []
+                if self._outbox:
+                    got, self._outbox = self._outbox, []
+                    return got
+                left = deadline - loop.time()
+                if left <= 0:
+                    return []
+                self._changed.clear()
+                try:  # 隔一会儿醒一次，看那头还在不在
+                    await asyncio.wait_for(self._changed.wait(), min(left, 0.5))
+                except TimeoutError:
+                    pass
+        finally:
+            self._waiting -= 1
+            self._left_at = time.monotonic()
+
+    def status(self) -> dict:
+        return {
+            "tasks": [t.a2a() for t in self.tasks.values()],
+            "agent": {"session": self.session, "waiting": self._waiting > 0, "pending": len(self._outbox)},
+        }
+
+
+def _ago(seconds: float) -> str:
+    s = int(seconds)
+    return f"{s} 秒" if s < 60 else f"{s // 60} 分钟"

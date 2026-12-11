@@ -1,0 +1,134 @@
+"""桥：A2A 子集的形状、Task 状态机、硬闸、next 的取法。"""
+
+import asyncio
+
+import pytest
+
+from walkie.bridge import BadTransition, Bridge, NoSuchTask, NotInCall, Usage, speakable
+from walkie.floor import Utterance, sentences
+
+
+@pytest.mark.parametrize("text", ["看 `main.py`", "```\nls\n```", "见 https://example.com", "打开 www.example.com"])
+def test_unspeakable_text_is_refused_with_a_hint(text):
+    with pytest.raises(Usage, match="口语") as e:
+        speakable(text)
+    assert e.value.exit == 2
+
+
+def test_plain_speech_passes():
+    assert speakable("看了，端口是 22 和 443。") == "看了，端口是 22 和 443。"
+
+
+def test_sentences_keep_every_character():
+    text = "好。 我看看！\n\n然后呢"
+    got = sentences(text, Utterance())
+    assert "".join(s.text for s in got) == text
+    assert [s.offset for s in got] == [0, 2, 2 + len(" 我看看！\n\n")]
+
+
+def bridge_in_call() -> Bridge:
+    b = Bridge()
+    b.start_call()
+    return b
+
+
+def test_task_lifecycle_and_exit_codes():
+    b = bridge_in_call()
+    task, event = b.new_task("改配置")
+    assert task.a2a()["status"]["state"] == "TASK_STATE_WORKING"
+    assert task.a2a()["metadata"] == {"walkie/title": "改配置"}
+    assert event["statusUpdate"]["taskId"] == task.id and "message" not in event["statusUpdate"]["status"]
+    with pytest.raises(Usage):
+        b.update_task(task.id, "input-required")  # 要问的话呢
+    with pytest.raises(Usage):
+        b.update_task(task.id, "done")
+    ev = b.update_task(task.id, "input-required", say="用 A 还是 B？")["statusUpdate"]
+    assert ev["status"]["state"] == "TASK_STATE_INPUT_REQUIRED"
+    assert ev["status"]["message"]["role"] == "ROLE_AGENT" and ev["status"]["message"]["taskId"] == task.id
+    b.update_task(task.id, "working")
+    b.update_task(task.id, "completed", say="改好了。")
+    with pytest.raises(BadTransition) as e:
+        b.update_task(task.id, "working")
+    assert e.value.exit == 3
+    with pytest.raises(NoSuchTask) as e:
+        b.update_task("t-99", "working")
+    assert e.value.exit == 4
+
+
+def test_title_is_short_and_speakable():
+    b = bridge_in_call()
+    with pytest.raises(Usage):
+        b.new_task("一个特别特别长的任务标题")
+    with pytest.raises(Usage):
+        b.new_task("`fix`")
+
+
+def test_say_outside_a_call_changes_nothing():
+    b = Bridge()
+    task, _ = b.new_task("改配置")  # 不念的话，不在通话中也能开
+    with pytest.raises(NotInCall) as e:
+        b.update_task(task.id, "completed", say="好了。")
+    assert e.value.exit == 5
+    assert task.state == "TASK_STATE_WORKING"
+    with pytest.raises(NotInCall):
+        b.agent_message("你好。")
+
+
+def test_the_answer_to_the_only_open_question_carries_its_task_id():
+    async def go():
+        b = bridge_in_call()
+        t1, _ = b.new_task("一")
+        t2, _ = b.new_task("二")
+        b.update_task(t1.id, "input-required", say="用 A 还是 B？")
+        assert b.user_message("用 A", {"handled": "none"})["taskId"] == t1.id
+        b.update_task(t2.id, "input-required", say="要不要备份？")
+        assert "taskId" not in b.user_message("要", {"handled": "none"})  # 两个都在问：会话自己对上
+
+    asyncio.run(go())
+
+
+def test_next_takes_everything_and_a_new_one_supersedes_the_old():
+    async def go():
+        b = Bridge()
+        assert await b.take(0.05) == []
+        b.start_call()
+        m = b.user_message("喂", {"handled": "answered", "reply": "在。"})
+        got = await b.take(1)
+        assert [list(e) for e in got] == [["call"], ["message"]]
+        assert got[1] == {"message": m}
+        assert m["role"] == "ROLE_USER" and m["parts"] == [{"text": "喂"}] and m["contextId"] == b.context_id
+        old = asyncio.create_task(b.take(5))
+        await asyncio.sleep(0.05)
+        new = asyncio.create_task(b.take(5, session="s2"))
+        assert await asyncio.wait_for(old, 1) == []
+        b.end_call()
+        assert (await asyncio.wait_for(new, 1))[0]["call"]["state"] == "ended"
+        assert b.status()["agent"]["session"] == "s2"
+
+    asyncio.run(go())
+
+
+def test_a_waiter_whose_caller_is_gone_takes_nothing():
+    async def go():
+        b = Bridge()
+        gone = False
+
+        async def is_gone():
+            return gone
+
+        waiter = asyncio.create_task(b.take(5, gone=is_gone))
+        await asyncio.sleep(0.05)
+        gone = True
+        assert await asyncio.wait_for(waiter, 1.5) == []
+        b.start_call()
+        assert (await b.take(1))[0]["call"]["state"] == "connected"  # 消息还在，留给下一个
+
+    asyncio.run(go())
+
+
+def test_brief_tells_the_front_task_states_and_whether_the_session_is_there():
+    b = bridge_in_call()
+    task, _ = b.new_task("整理日志")
+    b.update_task(task.id, "working", say="一半了。")
+    brief = b.brief()
+    assert "「整理日志」进行中" in brief and "最后一句：一半了。" in brief and "还没连上" in brief

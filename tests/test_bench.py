@@ -28,3 +28,13 @@ def test_lead_is_how_far_audio_runs_ahead_of_real_time():
     real_time = [(0.0, chunk(0.2), R), (0.2, chunk(0.2), R), (0.4, chunk(0.2), R)]
     assert lead(real_time) == 0.0
     assert lead([]) == 0.0
+
+
+def test_check_finds_what_the_session_said():
+    from walkie.bench import REPLY, check
+
+    heard = [{"metadata": {"walkie/front": {"handled": "none"}}}]
+    page = [{"heard": "问"}, {"say": REPLY}]
+    assert check(heard, page, 1) == []
+    assert check(heard, page[:-1], 1) != []  # 会话的话没念
+    assert check(heard, page, 2) != []  # 少了一句

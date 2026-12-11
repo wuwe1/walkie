@@ -6,8 +6,9 @@
 页面是自己写的（web/），/ 给页面，/ws 给 WebSocket。不用 Pipecat 的 prebuilt 网页和 runner：prebuilt
 断线从不重连、播放没有 jitter buffer；runner 要 bot() 写在 __main__ 里，还要覆盖它的 /start。
 
-agent 不在这个进程里：它用 `walkie wait` 收到用户说的话，用 `walkie say` 把回复送回来念。
-这样电话那头可以是任何会跑命令的东西（比如一个 Claude Code 会话）。
+一句话的路线：VAD 切出来，ASR 识别，交给桥（bridge），会话用 `walkie next` 取走，
+用 `walkie reply` / `walkie task` 回话。会话不在这个进程里，
+所以电话那头可以是任何会跑命令的东西（比如一个 Claude Code 会话）。
 
 跑法：WALKIE_PORT=7860 python -I -m walkie.server
 """
@@ -15,35 +16,28 @@ agent 不在这个进程里：它用 `walkie wait` 收到用户说的话，用 `
 import asyncio
 import json
 import os
-import re
 import sys
 from pathlib import Path
 
 import uvicorn
-from fastapi import FastAPI, HTTPException, Request, WebSocket
-from fastapi.responses import FileResponse, PlainTextResponse
+from fastapi import FastAPI, Request, WebSocket
+from fastapi.responses import FileResponse, JSONResponse, PlainTextResponse
 from fastapi.staticfiles import StaticFiles
 from loguru import logger
 from pipecat.audio.vad.silero import SileroVADAnalyzer
 from pipecat.audio.vad.vad_analyzer import VADParams
-from pipecat.frames.frames import (
-    Frame,
-    OutputTransportMessageUrgentFrame,
-    TranscriptionFrame,
-    TTSSpeakFrame,
-    TTSUpdateSettingsFrame,
-    VADUserStartedSpeakingFrame,
-)
+from pipecat.frames.frames import OutputTransportMessageUrgentFrame, TTSUpdateSettingsFrame
 from pipecat.pipeline.pipeline import Pipeline
 from pipecat.pipeline.worker import PipelineWorker
 from pipecat.processors.audio.vad_processor import VADProcessor
-from pipecat.processors.frame_processor import FrameDirection, FrameProcessor
 from pipecat.services.settings import TTSSettings
 from pipecat.transports.websocket.fastapi import FastAPIWebsocketParams
 from pipecat.workers.runner import WorkerRunner
 
 from walkie import STATE
+from walkie.bridge import Bridge, BridgeError, Usage, speakable
 from walkie.call import Call
+from walkie.floor import Floor, Speech, Spoken, Utterance, sentences
 from walkie.qwen import VOICES, Qwen3ASRService, Qwen3TTSService, load_models, voices
 from walkie.transport import PhoneSerializer, PhoneTransport
 
@@ -52,53 +46,55 @@ PORT = int(os.environ.get("WALKIE_PORT", "7860"))
 # 下行音频最多比手机的播放进度领先几秒（send-ahead，见 transport.SendAheadOutput）。
 # 按实测的 ping 轨迹模拟：0.5s 时 60 秒里没有断音，0.3s 时 8 秒的回复有 15% 会断一下
 LEAD_S = float(os.environ.get("WALKIE_LEAD_S", "0.5"))
-# 断线后等几秒重连（见 call.Call）：这期间接上来还是同一通电话，agent 收不到 hangup / connected
+# 断线后等几秒重连（见 call.Call）：这期间接上来还是同一通电话，会话收不到 ended / connected
 GRACE_S = float(os.environ.get("WALKIE_GRACE_S", "15"))
 
 ASR = TTS = None  # main() 里加载
 voice = ""  # 下一通电话也沿用；重启服务回到 WALKIE_VOICE
 
-# 给 agent 的事件：{"t": "connected"} / {"t": "heard", "text": ...} / {"t": "hangup"}
-events: asyncio.Queue[dict] = asyncio.Queue()
+bridge = Bridge()
 call: Call | None = None  # 同一时间只有一通电话
 
 
 class PipelineConnection:
     """一条 WebSocket 连接和它的 pipeline（call.Connection）。"""
 
-    def __init__(self, worker: PipelineWorker):
+    def __init__(self, worker: PipelineWorker, floor: Floor):
         self.worker = worker
+        self.floor = floor
 
-    async def speak(self, sentences: list[str]) -> None:
-        # 每句先告诉页面要念什么（转写栏），再交给 TTS。消息只经过这条连接，不落盘
-        frames = []
-        for s in sentences:
-            frames += [OutputTransportMessageUrgentFrame(message={"say": s}), TTSSpeakFrame(s)]
-        await self.worker.queue_frames(frames)
+    async def speak(self, items: list[Speech]) -> None:
+        await self.floor.speak(items)
 
     async def close(self) -> None:
         await self.worker.cancel()
 
 
+async def say(items: list[Speech]) -> None:
+    if call is not None:
+        await call.say(items)  # 手机正在重连就先攒着，接回来再念
+
+
+async def heard(text: str) -> None:
+    """用户说完一句：交给会话。"""
+    if call is not None:
+        bridge.user_message(text, {"handled": "none"})
+
+
+def spoken(_s: Speech) -> None:
+    pass
+
+
+def cut(utterances: list[Utterance]) -> None:
+    for u in utterances:
+        if u.message is not None:
+            bridge.interrupted(u.message, u.cut_at)
+
+
 def call_ended():
     global call
     call = None
-    events.put_nowait({"t": "hangup"})
-
-
-class Bridge(FrameProcessor):
-    """把识别出的话交给 agent，也告诉页面；用户一开口就打断正在念的回复。"""
-
-    async def process_frame(self, frame: Frame, direction: FrameDirection):
-        await super().process_frame(frame, direction)
-        if isinstance(frame, TranscriptionFrame):
-            events.put_nowait({"t": "heard", "text": frame.text})
-            # 页面据此亮"想"（听完了、还没出声）并放进转写栏。只经过这条连接，不落盘
-            await self.push_frame(OutputTransportMessageUrgentFrame(message={"heard": frame.text}))
-            return  # 原帧不往下传：TranscriptionFrame 也是 TextFrame，传下去 TTS 会把用户的话念一遍
-        if isinstance(frame, VADUserStartedSpeakingFrame):
-            await self.broadcast_interruption()
-        await self.push_frame(frame, direction)
+    bridge.end_call()
 
 
 phone = FastAPI()  # 通话端口：经 tailscale serve 给手机
@@ -144,26 +140,28 @@ async def ws(websocket: WebSocket):
         FastAPIWebsocketParams(audio_in_enabled=True, audio_out_enabled=True, serializer=PhoneSerializer(on_message)),
         lead_s=LEAD_S,
     )
+    floor = Floor(on_heard=heard, on_spoken=spoken, on_cut=cut)
     pipeline = Pipeline(
         [
             transport.input(),
             # stop_secs：停顿多久算说完。太短会把一句话切成两半，太长回得慢
             VADProcessor(vad_analyzer=SileroVADAnalyzer(params=VADParams(stop_secs=0.6))),
             Qwen3ASRService(model=ASR),
-            Bridge(),
+            floor,
             Qwen3TTSService(model=TTS, voice=voice),
             transport.output(),
+            Spoken(floor),
         ]
     )
-    # agent 想一轮可能要几十秒，不能因为"没人说话"就把电话挂了。页面不说 RTVI，不要它的消息
-    conn = PipelineConnection(PipelineWorker(pipeline, idle_timeout_secs=None, enable_rtvi=False))
+    # 会话想一轮可能要几十秒，不能因为"没人说话"就把电话挂了。页面不说 RTVI，不要它的消息
+    conn = PipelineConnection(PipelineWorker(pipeline, idle_timeout_secs=None, enable_rtvi=False), floor)
 
     @transport.event_handler("on_client_connected")
     async def on_connected(_transport, _client):
         global call
         if call is None:
             call = Call(conn, grace_s=GRACE_S, on_end=call_ended)
-            events.put_nowait({"t": "connected"})
+            bridge.start_call()
         else:
             await call.attach(conn)  # 重连，或者顶掉旧连接：还是这通电话
 
@@ -178,63 +176,81 @@ async def ws(websocket: WebSocket):
     await runner.run()
 
 
-# 句末切开：Qwen3-TTS 先把整段文字 prefill 再出声，切短了第一句才出得快
-_SENTENCE = re.compile(r"(?<=[。！？!?；;\n])")
-
-
-# agent 用的接口（say / wait / status）不挂在通话端口上：通话端口要经 tailscale serve 给手机，
-# 挂在那里，手机那边的人也能替 agent 说话、偷听 agent 收到的话。所以单开一个 unix socket，
-# 放在只有本人能进的目录里，tailscale serve 怎么配都暴露不到它。
+# 会话用的接口不挂在通话端口上：通话端口要经 tailscale serve 给手机，挂在那里，手机那边的人也能替会话说话、
+# 偷听会话收到的话。所以单开一个 unix socket，放在只有本人能进的目录里，tailscale serve 怎么配都暴露不到它。
 SOCK = STATE / "agent.sock"
 agent = FastAPI()
 
 
-@agent.post("/say")
-async def say(request: Request):
-    text = (await request.body()).decode().strip()
-    if call is None:
-        raise HTTPException(409, "现在没有通话：等手机打进来（walkie wait 会收到 connected）再说")
-    parts = [p.strip() for p in _SENTENCE.split(text) if p.strip()]
-    held = await call.say(parts)  # 手机正在重连就先攒着，接回来再念
-    return {"ok": True, "sentences": len(parts), "held": held}
+@agent.exception_handler(BridgeError)
+async def bridge_error(_request: Request, e: BridgeError):
+    return JSONResponse({"error": str(e), "exit": e.exit}, status_code=e.status)
+
+
+async def text_body(request: Request) -> str:
+    return (await request.body()).decode().strip()
+
+
+@agent.get("/next")
+async def next_(request: Request, timeout: float = 600):
+    """阻塞到有消息，一次带走攒下的全部，每行一个 JSON（A2A 的 StreamResponse 形状，外加通话状态行）。"""
+    got = await bridge.take(timeout, request.headers.get("x-walkie-session"), request.is_disconnected)
+    return PlainTextResponse("".join(json.dumps(e, ensure_ascii=False) + "\n" for e in got))
+
+
+@agent.post("/reply")
+async def reply(request: Request):
+    """原样念：只按句切开，一个字不改。"""
+    message = bridge.agent_message(await text_body(request))
+    await say(sentences(message["parts"][0]["text"], Utterance(message)))
+    return {"message": message}
+
+
+async def say_for_task(event: dict) -> None:
+    status = event["statusUpdate"]["status"]
+    if "message" in status:
+        await say(sentences(status["message"]["parts"][0]["text"], Utterance(status["message"])))
+
+
+@agent.post("/task")
+async def task_new(request: Request):
+    body = await request.json()
+    task, event = bridge.new_task(body.get("title", ""), body.get("say"))
+    await say_for_task(event)
+    return {"task": task.a2a()}
+
+
+@agent.post("/task/{task_id}")
+async def task_update(task_id: str, request: Request):
+    body = await request.json()
+    event = bridge.update_task(task_id, body.get("state", ""), body.get("say"))
+    await say_for_task(event)
+    return event
 
 
 @agent.post("/voice")
 async def set_voice(request: Request):
     """换音色：正在通话就立刻生效，之后的电话也沿用。"""
     global voice
-    name = (await request.body()).decode().strip()
+    name = await text_body(request)
     if name not in voices():
-        raise HTTPException(400, f"没有声音 {name!r}，可选：{', '.join(voices())}")
+        raise Usage(f"没有声音 {name!r}，可选：{', '.join(voices())}")
     voice = name
     if call is not None and isinstance(call.conn, PipelineConnection):
         await call.conn.worker.queue_frame(TTSUpdateSettingsFrame(delta=TTSSettings(voice=name)))
     return {"voice": voice}
 
 
-@agent.get("/wait")
-async def wait(timeout: float = 600):
-    """阻塞到有事件，再把当时攒下的事件一起带走，每行一个 JSON。"""
-    try:
-        first = await asyncio.wait_for(events.get(), timeout)
-    except TimeoutError:
-        return PlainTextResponse("", status_code=204)
-    got = [first]
-    while not events.empty():
-        got.append(events.get_nowait())
-    return PlainTextResponse("".join(json.dumps(e, ensure_ascii=False) + "\n" for e in got))
-
-
 @agent.get("/status")
 async def status():
-    return {
-        "in_call": call is not None,
-        "reconnecting": call is not None and call.reconnecting,
-        "muted": call is not None and call.muted,
-        "pending_events": events.qsize(),
-        "voice": voice,
-        "voices": voices(),
-    }
+    state = None
+    if call is not None:
+        state = {
+            "contextId": bridge.context_id,
+            "state": "reconnecting" if call.reconnecting else "connected",
+            "muted": call.muted,
+        }
+    return {"call": state, **bridge.status(), "voice": voice, "voices": voices()}
 
 
 # 通话内容不落盘：pipecat 在 DEBUG 级会把要念的句子打进日志，所以只留 INFO 以上
@@ -255,7 +271,7 @@ async def serve():
         uvicorn.Server(uvicorn.Config(phone, host="127.0.0.1", port=PORT, ws_ping_interval=5, ws_ping_timeout=5)),
         uvicorn.Server(uvicorn.Config(agent, uds=str(SOCK), log_level="warning")),
     ]
-    logger.info(f"通话：http://127.0.0.1:{PORT}/  agent 接口：{SOCK}")
+    logger.info(f"通话：http://127.0.0.1:{PORT}/  会话接口：{SOCK}")
     # 两个 server 各自接管 SIGINT；后装的先退，退出时把信号还给前一个，所以 Ctrl-C 两个都会停
     await asyncio.gather(*(s.serve() for s in servers))
 
