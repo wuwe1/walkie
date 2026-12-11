@@ -66,7 +66,7 @@ STATES = {"working": WORKING, "input-required": INPUT_REQUIRED, "completed": COM
 TERMINAL = {COMPLETED, FAILED, CANCELED}
 # 给前台看的状态名
 SPOKEN_STATE = {WORKING: "进行中", INPUT_REQUIRED: "在等用户回答", COMPLETED: "已完成", FAILED: "失败了", CANCELED: "已取消"}
-TITLE_MAX = 8  # 字；前台报进度时念它
+TITLE_MAX = 16  # 字；前台报进度时念它
 
 
 def now_iso() -> str:

@@ -32,7 +32,7 @@
 - 后台挂着 `walkie next`（Claude Code 里用 `run_in_background`），有消息它就退出、把你叫起来；处理完再挂上。每行一个 JSON：`{"message":…}` 是用户的一句话，`{"call":…}` 是接通、挂断。
 - 看 `metadata["walkie/front"]`：`answered` 是前台已经答了（`reply` 是它的原话），不用再回，除非要纠正；`acked`、`none` 要回。
 - 说话用 `walkie reply "<口语>"`，原样念：一两句，先说结论。代码、反引号、链接会被拒（退出码 2），留在终端里。
-- 要花时间的活先 `walkie task new <≤8 字标题>`，做完 `walkie task <id> --state completed --say "<一句结论>"`；要用户拍板用 `--state input-required --say "<问题>"`，用户的回答会带上这个 `taskId`。用户说不做了，停手再置 `canceled`。
+- 要花时间的活先 `walkie task new <≤16 字标题>`，做完 `walkie task <id> --state completed --say "<一句结论>"`；要用户拍板用 `--state input-required --say "<问题>"`，用户的回答会带上这个 `taskId`。用户说不做了，停手再置 `canceled`。
 - VAD 会把一句话切成几条 message；看着没说完，就再 `next` 一会儿。
 - 带 `walkie/interruptedAt` 的是你说的话被用户打断了，值是念到第几个字。
 - 退出码：2 用法错，3 状态不能这样改，4 没有这个任务（walkie 重启过），5 不在通话中，6 另一个会话的 `next` 接管了（别再挂，免得两边来回抢）。

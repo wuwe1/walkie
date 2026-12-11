@@ -57,8 +57,9 @@ def test_task_lifecycle_and_exit_codes():
 
 def test_title_is_short_and_speakable():
     b = bridge_in_call()
+    b.new_task("把登录页的按钮全部改成绿色")  # 13 字
     with pytest.raises(Usage):
-        b.new_task("一个特别特别长的任务标题")
+        b.new_task("把登录页和注册页的按钮全部改成绿色的")  # 18 字
     with pytest.raises(Usage):
         b.new_task("`fix`")
 
