@@ -16,7 +16,7 @@ from pipecat.services.tts_service import TTSService
 from fake_deepseek import deepseek
 from walkie import server
 from walkie.bridge import Bridge
-from walkie.front import FORWARD, GREETING, Front
+from walkie.front import FILLER, GREETING, Front
 
 GRACE = 0.5
 
@@ -194,7 +194,7 @@ def test_hangup_from_the_page_is_immediate():
 
 
 def test_without_the_front_every_sentence_goes_to_the_session():
-    """前台没开（没有 key）：念预合成的"我转给它。"，这句标 handled: none 交给会话；页面也收到 heard。"""
+    """前台没开（没有 key）：念预合成的"嗯。"，这句标 handled: none 交给会话；页面也收到 heard。"""
 
     async def go():
         async with running() as (http, base, local):
@@ -206,7 +206,7 @@ def test_without_the_front_every_sentence_goes_to_the_session():
                 assert m["parts"] == [{"text": "帮我看看 CI"}]
                 assert m["contextId"] == connected["call"]["contextId"]
                 assert m["metadata"] == {"walkie/front": {"handled": "none"}}
-                assert FORWARD in FakeTTS.said
+                assert FILLER in FakeTTS.said
 
     asyncio.run(go())
 

@@ -3,8 +3,9 @@
 每句话都先给它，它输出的第一个字是标记：答 或 转（照 Pipecat 的 turn completion 做法，不用工具调用，
 省一次往返），标记剥掉不念，后面的话按句送去念。它从不说任务的结果；被问进度，只照 Task 状态说。
 
-DeepSeek 慢了或者挂了，用预合成的短句补空档：0.9s 还没有可念的，先念"嗯。"；2.5s 还没有标记，或者出错，
-念"我转给它。"，这句照样交给会话，标 handled: none。连着失败两次，60s 内不再调，之后再试，再失败等得更久。
+DeepSeek 慢了或者挂了，只用预合成的"嗯。"补空档：0.9s 还没有可念的就念它；2.5s 还没有标记，或者出错，
+这句照样交给会话，标 handled: none，"嗯。"还没念过就补念一声。连着失败两次，60s 内不再调，每句直接念"嗯。"
+交给会话；之后再试，再失败等得更久。
 
 发给 DeepSeek 的只有文字：这一句、这通电话最近的对话、Task 列表。日志里不记这些，也不记它的回复。
 """
@@ -29,9 +30,8 @@ MAX_S = 8.0  # 一次回复最多给这么久
 HISTORY = 40  # 句，约 20 轮
 
 FILLER = "嗯。"
-FORWARD = "我转给它。"
 GREETING = "电话接上了。"
-CANNED = (FILLER, FORWARD, GREETING)  # 启动和换音色时预合成
+CANNED = (FILLER, GREETING)  # 启动和换音色时预合成
 
 ANSWER, FORWARD_MARK = "答", "转"
 
@@ -179,12 +179,15 @@ class Front:
         self.note("用户", text)
         t0 = time.monotonic()
         if not self.key or not self.breaker.allow(t0):
-            await speak(FORWARD, True)
+            await speak(FILLER, True)
             return {"handled": "none"}
         said: list[str] = []
+        filled = False
 
         async def filler():
+            nonlocal filled
             await asyncio.sleep(self.filler_s)
+            filled = True
             await speak(FILLER, True)
 
         pad = asyncio.create_task(filler())
@@ -207,7 +210,8 @@ class Front:
             self.breaker.fail(time.monotonic())
             logger.warning(f"前台失败（{type(e).__name__}），{time.monotonic() - t0:.2f}s")  # 不记内容
             if mark is None or (mark == ANSWER and not said):
-                await speak(FORWARD, True)
+                if not filled:
+                    await speak(FILLER, True)
                 return {"handled": "none"}
         else:
             self.breaker.ok()

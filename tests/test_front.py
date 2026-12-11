@@ -3,7 +3,7 @@
 import asyncio
 
 from fake_deepseek import deepseek
-from walkie.front import FILLER, FORWARD, Breaker, Front
+from walkie.front import FILLER, Breaker, Front
 
 
 def run(front: Front, text: str = "喂") -> tuple[dict, list[tuple[str, bool]]]:
@@ -59,7 +59,7 @@ def test_slow_first_token_gets_the_filler_first():
 
 
 def test_black_hole_falls_back_and_opens_the_breaker():
-    """S2 的逻辑：没有回音，先垫"嗯。"，到点念"我转给它。"，标 none；连着两次就不再调。"""
+    """S2 的逻辑：没有回音，0.9s 念"嗯。"，到点不再多念，标 none 交给会话；连着两次就不再调。"""
     requests: list = []
 
     async def go():
@@ -71,9 +71,9 @@ def test_black_hole_falls_back_and_opens_the_breaker():
             return front, first, second, third
 
     front, first, second, third = asyncio.run(go())
-    assert first == ({"handled": "none"}, [(FILLER, True), (FORWARD, True)])
+    assert first == ({"handled": "none"}, [(FILLER, True)])
     assert second == first
-    assert third == ({"handled": "none"}, [(FORWARD, True)])  # 断路了：不等，直接转
+    assert third == ({"handled": "none"}, [(FILLER, True)])  # 断路了：不等，念"嗯。"直接转
     assert len(requests) == 2 and front.state().startswith("down")
 
 
@@ -82,7 +82,7 @@ def test_reply_without_a_mark_is_a_failure():
         async with deepseek(["你好。"]) as url:
             return await asyncio.to_thread(run, front_for(url))
 
-    assert asyncio.run(go()) == ({"handled": "none"}, [(FORWARD, True)])
+    assert asyncio.run(go()) == ({"handled": "none"}, [(FILLER, True)])  # 出错在 0.9s 之前：补念一声
 
 
 def test_request_turns_thinking_off_and_carries_the_call_so_far():
@@ -106,7 +106,7 @@ def test_request_turns_thinking_off_and_carries_the_call_so_far():
 
 
 def test_without_a_key_every_sentence_is_forwarded():
-    assert run(Front(key=None)) == ({"handled": "none"}, [(FORWARD, True)])
+    assert run(Front(key=None)) == ({"handled": "none"}, [(FILLER, True)])
 
 
 def test_breaker_backs_off_after_reopening():
