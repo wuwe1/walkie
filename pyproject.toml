@@ -1,0 +1,28 @@
+[project]
+name = "walkie"
+version = "0.1.0"
+description = "手机经 tailnet 给电脑打电话：Qwen3-ASR 听，Qwen3-TTS 说，电话那头是 agent 会话"
+license = "MIT"
+requires-python = ">=3.12,<3.13"
+dependencies = [
+    "aiohttp>=3.14.5",
+    "fastapi",
+    "mlx-audio",
+    # 钉死：通话页手写 protobuf（web/protobuf.js），send-ahead 覆盖了一个私有方法，升级要单独做、单独测
+    "pipecat-ai[silero,websocket]==1.8.1",
+    "soundfile>=0.14.0",
+    "uvicorn",
+]
+
+[dependency-groups]
+dev = ["pytest"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/walkie"]

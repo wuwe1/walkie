@@ -1,0 +1,591 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover" />
+    <meta name="color-scheme" content="light dark" />
+    <!-- 和下面 --panel 的两套值一致：Safari 的地址栏、状态栏跟着面板变色 -->
+    <meta name="theme-color" media="(prefers-color-scheme: light)" content="#e8e6e0" />
+    <meta name="theme-color" media="(prefers-color-scheme: dark)" content="#121212" />
+    <meta name="mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-status-bar-style" content="default" />
+    <meta name="apple-mobile-web-app-title" content="walkie" />
+    <meta name="format-detection" content="telephone=no" />
+    <title>walkie</title>
+    <style>
+      /*
+       * 仪器面板：扁平的面板、细线网格、一个信号橙。没有渐变、没有阴影、不加载任何外部资源（字体用系统的）。
+       * 颜色全走下面的 token，浅色一组、深色一组（跟着系统的 prefers-color-scheme）。
+       * 文字对比度 ≥ 4.5:1，tests/page.test.mjs 按这里的值算。
+       */
+      :root {
+        color-scheme: light dark;
+        --panel: #e8e6e0; /* 面板 */
+        --ink: #111111; /* 字和细线 */
+        --mid: #57544e; /* 次要的字 */
+        --accent: #ff4f00; /* 信号橙：只用于灯、电平表、拨杆，不用于小字 */
+        --on-accent: #111111; /* 橙底上的字 */
+        --rule: 1px solid var(--ink);
+        --sans: -apple-system, BlinkMacSystemFont, "SF Pro Text", "PingFang SC", "Helvetica Neue", sans-serif;
+        --mono: ui-monospace, "SF Mono", Menlo, "PingFang SC", monospace;
+        /* 尺寸：照 390×844 的设计稿；矮的屏幕（Safari 标签页里只有 660 左右）在下面收紧 */
+        --head: 56px;
+        --lamps: 68px;
+        --title: 38px;
+        --meter: 128px;
+        --bars: 84px;
+        --cell: 64px;
+        --value: 24px;
+        --mute: 56px;
+        --lever: 64px;
+        --gap: 12px;
+      }
+      @media (prefers-color-scheme: dark) {
+        /* 同一台仪器的夜间版：深底、浅色细线，橙色不变 */
+        :root {
+          --panel: #121212;
+          --ink: #e8e6e0;
+          --mid: #9c978e;
+          --on-accent: #121212;
+        }
+      }
+      @media (max-height: 759px) {
+        :root {
+          --head: 48px;
+          --lamps: 56px;
+          --title: 30px;
+          --meter: 88px;
+          --bars: 48px;
+          --cell: 52px;
+          --value: 20px;
+          --mute: 48px;
+          --lever: 56px;
+          --gap: 8px;
+        }
+      }
+      * {
+        box-sizing: border-box;
+      }
+      html {
+        height: 100%;
+        background: var(--panel);
+        touch-action: manipulation; /* 不要双击缩放 */
+        -webkit-text-size-adjust: 100%;
+        text-size-adjust: 100%;
+      }
+      body {
+        margin: 0;
+        height: 100vh;
+        height: 100dvh;
+        display: flex;
+        flex-direction: column;
+        padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);
+        background: var(--panel);
+        color: var(--ink);
+        font: 15px/1.4 var(--sans);
+        overscroll-behavior: none;
+        -webkit-user-select: none;
+        user-select: none;
+        -webkit-touch-callout: none;
+        -webkit-tap-highlight-color: transparent;
+      }
+      [hidden] {
+        display: none !important;
+      }
+      button {
+        font: inherit;
+        color: inherit;
+        -webkit-tap-highlight-color: transparent;
+      }
+      :focus-visible {
+        outline: 2px solid var(--ink);
+        outline-offset: 3px;
+      }
+      .k {
+        font: 500 11px/14px var(--mono);
+        letter-spacing: 0.06em;
+        color: var(--mid);
+      }
+      @keyframes blink {
+        50% {
+          opacity: 0;
+        }
+      }
+
+      /* ---- 顶栏 ---- */
+      .bar {
+        flex: none;
+        height: var(--head);
+        padding: 0 20px;
+        border-bottom: var(--rule);
+        display: flex;
+        align-items: center;
+        gap: 10px;
+      }
+      .brand {
+        font: 700 22px/1 var(--sans);
+        letter-spacing: -0.02em;
+      }
+      #note {
+        min-width: 0;
+        margin-left: auto;
+        overflow: hidden;
+        white-space: nowrap;
+        text-overflow: ellipsis;
+        color: var(--ink);
+      }
+
+      /* ---- 四个指示灯：听 / 想 / 说 / 链路 ---- */
+      .lamps {
+        flex: none;
+        height: var(--lamps);
+        display: grid;
+        grid-template-columns: repeat(4, 1fr);
+        border-bottom: var(--rule);
+      }
+      .lamp {
+        padding: var(--gap) 0 0 14px;
+        display: flex;
+        flex-direction: column;
+        gap: 7px;
+      }
+      .lamp + .lamp {
+        border-left: var(--rule);
+      }
+      .lamp .top {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+      }
+      .led {
+        flex: none;
+        width: 12px;
+        height: 12px;
+        border: 1.5px solid var(--ink);
+      }
+      .lamp[data-on="accent"] .led {
+        background: var(--accent);
+      }
+      .lamp[data-on="ink"] .led {
+        background: var(--ink);
+      }
+      .lamp[data-blink] .led {
+        animation: blink 1s steps(1, end) infinite;
+      }
+      .cn {
+        font: 500 15px/20px var(--sans);
+      }
+
+      /* ---- 一行大字状态 ---- */
+      .state {
+        flex: none;
+        padding: calc(var(--gap) + 6px) 20px calc(var(--gap) + 4px);
+        border-bottom: var(--rule);
+      }
+      #mode {
+        font-size: 12px;
+        line-height: 16px;
+        letter-spacing: 0.08em;
+      }
+      h1 {
+        margin: 6px 0 0;
+        font: 700 var(--title) / 1.2 var(--sans);
+        letter-spacing: -0.01em;
+        white-space: nowrap;
+      }
+      #sub {
+        margin: 4px 0 0;
+        min-height: 22px;
+        font: 400 15px/22px var(--sans);
+        color: var(--mid);
+      }
+
+      /* ---- 电平表：用户在说是黑底，walkie 在说是橙底 ---- */
+      .meter {
+        flex: none;
+        height: var(--meter);
+        padding: 10px 20px;
+        border-bottom: var(--rule);
+        background: var(--meter-bg, transparent);
+        color: var(--meter-fg, var(--ink));
+      }
+      [data-mode="listen"] .meter {
+        --meter-bg: var(--ink);
+        --meter-fg: var(--panel);
+        --bar: var(--panel);
+      }
+      [data-mode="talk"] .meter {
+        --meter-bg: var(--accent);
+        --meter-fg: var(--on-accent);
+        --bar: var(--on-accent);
+      }
+      .meter .k {
+        display: flex;
+        justify-content: space-between;
+        line-height: 16px;
+        color: inherit;
+      }
+      #bars {
+        height: var(--bars);
+        margin-top: 6px;
+        display: flex;
+        align-items: center;
+        gap: 4px;
+      }
+      #bars i {
+        flex: 1;
+        height: 2px;
+        background: var(--bar, var(--mid));
+      }
+      #bars i.cursor {
+        background: var(--accent);
+      }
+      #retry {
+        display: none;
+        height: var(--bars);
+        margin-top: 6px;
+        flex-direction: column;
+        justify-content: center;
+        gap: var(--gap);
+      }
+      [data-phase="reconnecting"] #bars {
+        display: none;
+      }
+      [data-phase="reconnecting"] #retry {
+        display: flex;
+      }
+      #segs {
+        display: flex;
+        gap: 4px;
+      }
+      #segs i {
+        flex: 1;
+        height: 20px;
+        border: 1.5px solid var(--ink);
+      }
+      #segs i.on {
+        background: var(--accent);
+      }
+      #retry-text {
+        font: 500 13px/16px var(--mono);
+      }
+
+      /* ---- 读数 ---- */
+      .readouts {
+        flex: none;
+        display: grid;
+        grid-template-columns: 1fr 1fr;
+        border-bottom: var(--rule);
+      }
+      .readouts > div {
+        height: var(--cell);
+        padding: calc(var(--gap) - 2px) 20px 0;
+        overflow: hidden;
+      }
+      .readouts > div:nth-child(odd) {
+        border-right: var(--rule);
+      }
+      .readouts > div:nth-child(-n + 2) {
+        border-bottom: var(--rule);
+      }
+      .readouts output {
+        display: block;
+        font: 500 var(--value) / 1.25 var(--mono);
+        font-variant-numeric: tabular-nums;
+        white-space: nowrap;
+      }
+
+      /* ---- 转写：最近 3 句，只在这一页的内存里 ---- */
+      .log {
+        flex: 1 1 auto;
+        min-height: 0;
+        padding: var(--gap) 20px 0;
+        display: flex;
+        flex-direction: column;
+        gap: 8px;
+        overflow: hidden;
+      }
+      #log {
+        flex: 1;
+        min-height: 0;
+        margin: 0;
+        padding: 0;
+        list-style: none;
+        display: flex;
+        flex-direction: column;
+        justify-content: flex-end;
+        gap: 8px;
+        overflow: hidden;
+      }
+      #log li {
+        display: flex;
+        gap: 10px;
+        align-items: baseline;
+      }
+      #log .who {
+        flex: none;
+        width: 48px;
+        line-height: 20px;
+      }
+      #log .said {
+        flex: 1;
+        min-width: 0;
+        font: 400 15px/20px var(--sans);
+        overflow-wrap: anywhere;
+      }
+      #log .empty .said {
+        color: var(--mid);
+      }
+      #log .said.live::after {
+        content: "";
+        display: inline-block;
+        width: 8px;
+        height: 15px;
+        margin-left: 4px;
+        vertical-align: -2px;
+        background: var(--ink);
+        animation: blink 1s steps(1, end) infinite;
+      }
+
+      /* ---- 底部：静音（整行）和挂断拨杆；没通时一个"接通" ---- */
+      footer {
+        flex: none;
+        padding: var(--gap) 20px calc(var(--gap) + 8px);
+      }
+      [data-phase="idle"] .in-call,
+      [data-phase="ended"] .in-call,
+      [data-phase="dialing"] .idle-only,
+      [data-phase="live"] .idle-only,
+      [data-phase="reconnecting"] .idle-only {
+        display: none;
+      }
+      #mute,
+      #answer {
+        width: 100%;
+        border: 1.5px solid var(--ink);
+        padding: 0 16px;
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        touch-action: manipulation;
+      }
+      #mute {
+        height: var(--mute);
+        background: transparent;
+      }
+      #mute .label {
+        display: flex;
+        align-items: center;
+        gap: 10px;
+        font: 500 16px/1 var(--sans);
+      }
+      #mute .slash {
+        opacity: 0;
+      }
+      #mute[aria-pressed="true"] {
+        background: var(--ink);
+        color: var(--panel);
+      }
+      #mute[aria-pressed="true"] .slash {
+        opacity: 1;
+      }
+      #mute .code,
+      #answer .code {
+        font: 500 12px/1 var(--mono);
+        letter-spacing: 0.08em;
+      }
+      #answer {
+        height: var(--lever);
+        padding: 0 20px;
+        background: var(--ink);
+        color: var(--panel);
+      }
+      #answer .label {
+        font: 700 18px/1 var(--sans);
+      }
+      #mute:active,
+      #answer:active {
+        opacity: 0.82;
+      }
+      .lever-head {
+        margin-top: var(--gap);
+        display: flex;
+        justify-content: space-between;
+        letter-spacing: 0.04em;
+      }
+      #lever-hint {
+        color: var(--ink);
+      }
+      #lever {
+        --x: 0px;
+        --fill: 0px;
+        position: relative;
+        height: var(--lever);
+        margin-top: 6px;
+        border: 1.5px solid var(--ink);
+        overflow: hidden;
+        touch-action: none; /* 拖拨杆时不让系统拿去滚动、缩放，否则会 pointercancel */
+      }
+      .face {
+        position: absolute;
+        inset: 0;
+        padding-right: 16px;
+        display: flex;
+        align-items: center;
+        justify-content: flex-end;
+        gap: 8px;
+        font: 500 14px/1 var(--mono);
+        letter-spacing: 0.06em;
+      }
+      .face .led {
+        width: 10px;
+        height: 10px;
+        border-color: currentColor;
+      }
+      #lever[data-armed] .face .led {
+        background: currentColor;
+      }
+      /* 拨过去的部分是橙的：同一行字叠一层橙底的，按拨杆的位置裁出来，字在橙底上换成 --on-accent */
+      .face.over {
+        background: var(--accent);
+        color: var(--on-accent);
+        clip-path: inset(0 calc(100% - var(--fill)) 0 0);
+        transition: clip-path 240ms cubic-bezier(0.2, 0.8, 0.2, 1);
+      }
+      #knob {
+        position: absolute;
+        top: 4px;
+        bottom: 4px;
+        left: 4px;
+        width: 72px;
+        display: grid;
+        place-items: center;
+        background: var(--ink);
+        color: var(--panel);
+        cursor: grab;
+        touch-action: none;
+        transform: translateX(var(--x));
+        transition: transform 240ms cubic-bezier(0.2, 0.8, 0.2, 1);
+      }
+      #knob:focus-visible {
+        outline: 2px solid var(--accent);
+        outline-offset: -6px;
+      }
+      #lever[data-dragging] #knob,
+      #lever[data-dragging] .face.over {
+        transition: none;
+        cursor: grabbing;
+      }
+
+      /* ---- 声音被系统停了：iOS 要一次点击才肯再放 ---- */
+      #resume {
+        position: fixed;
+        inset: 0;
+        z-index: 1;
+        border: 0;
+        display: grid;
+        place-content: center;
+        gap: 10px;
+        padding: 0 32px;
+        background: var(--panel);
+        color: var(--ink);
+        font: 700 28px/1.2 var(--sans);
+        touch-action: manipulation;
+      }
+      #resume small {
+        font: 400 17px/1.4 var(--sans);
+        color: var(--mid);
+      }
+
+      @media (prefers-reduced-motion: reduce) {
+        *,
+        *::after {
+          animation: none !important;
+          transition: none !important;
+        }
+      }
+    </style>
+  </head>
+  <body data-phase="idle" data-mode="idle">
+    <header class="bar">
+      <span class="brand">walkie</span>
+      <span class="k">CH 01 · 私有网络</span>
+      <span id="note" class="k" role="status"></span>
+    </header>
+
+    <section class="lamps" aria-label="指示灯">
+      <div class="lamp" id="lamp-listen"><span class="top"><i class="led"></i><span class="k code">LISTEN</span></span><span class="cn">听</span></div>
+      <div class="lamp" id="lamp-think"><span class="top"><i class="led"></i><span class="k code">THINK</span></span><span class="cn">想</span></div>
+      <div class="lamp" id="lamp-talk"><span class="top"><i class="led"></i><span class="k code">TALK</span></span><span class="cn">说</span></div>
+      <div class="lamp" id="lamp-link"><span class="top"><i class="led"></i><span class="k code">OFF</span></span><span class="cn">链路</span></div>
+    </section>
+
+    <section class="state">
+      <div id="mode" class="k">MODE / STANDBY</div>
+      <h1 id="title" aria-live="polite">未接通</h1>
+      <p id="sub"></p>
+    </section>
+
+    <section class="meter" aria-hidden="true">
+      <div class="k"><span id="meter-left"></span><span id="meter-right"></span></div>
+      <div id="bars"></div>
+      <div id="retry"><div id="segs"></div><span id="retry-text"></span></div>
+    </section>
+
+    <section class="readouts">
+      <div><span class="k">时长 TIME</span><output id="time">--:--</output></div>
+      <div><span class="k">延迟 LAT</span><output id="lat">—</output></div>
+      <div><span class="k">发言 SPKR</span><output id="spkr">—</output></div>
+      <div><span class="k">麦克风 MIC</span><output id="mic">—</output></div>
+    </section>
+
+    <section class="log">
+      <div class="k">转写 TRANSCRIPT</div>
+      <ol id="log" aria-live="polite"></ol>
+    </section>
+
+    <footer>
+      <div class="in-call">
+        <button id="mute" type="button" aria-pressed="false">
+          <span class="label">
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" aria-hidden="true">
+              <rect x="9" y="3" width="6" height="11" rx="3" />
+              <path d="M5 11a7 7 0 0 0 14 0M12 18v3" />
+              <path class="slash" d="M4 4l16 16" />
+            </svg>
+            <span id="mute-label">静音</span>
+          </span>
+          <span id="mute-code" class="code">MIC ON</span>
+        </button>
+        <div class="lever-head k"><span>挂断拨杆 · 点按无效</span><span id="lever-hint">向右拨到底</span></div>
+        <div id="lever">
+          <div class="face" aria-hidden="true">挂断 END<i class="led"></i></div>
+          <div class="face over" aria-hidden="true">挂断 END<i class="led"></i></div>
+          <div
+            id="knob"
+            role="slider"
+            tabindex="0"
+            aria-label="挂断拨杆：按住向右拖到底再松手才挂断，也可以按右方向键"
+            aria-valuemin="0"
+            aria-valuemax="100"
+            aria-valuenow="0"
+          >
+            <svg width="28" height="20" viewBox="0 0 28 20" fill="none" stroke="currentColor" stroke-width="1.75" aria-hidden="true">
+              <path d="M4 4v12M9 4v12M14 4v12M19 6l4 4-4 4" />
+            </svg>
+          </div>
+        </div>
+      </div>
+      <div class="idle-only">
+        <button id="answer" type="button">
+          <span id="answer-label" class="label">接通</span>
+          <span class="code">CONNECT</span>
+        </button>
+      </div>
+    </footer>
+
+    <button id="resume" type="button" hidden>声音停了<small>点一下继续</small></button>
+    <script type="module" src="/web/call.js"></script>
+  </body>
+</html>

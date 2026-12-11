@@ -1,0 +1,21 @@
+{
+  "_comment": "通话页（src/walkie/web/protobuf.js）和 Pipecat ProtobufFrameSerializer 之间的约定。test_protobuf.py 对照 pipecat，protobuf.test.mjs 对照页面。downstream 是 pipecat 1.8.1 序列化出来的原样字节（带 id、name，页面要能跳过）；upstream 是页面编出来的字节。",
+  "fields": {
+    "frameAudio": 2,
+    "frameMessage": 4,
+    "frameInterruption": 5,
+    "audioData": 3,
+    "audioSampleRate": 4,
+    "audioChannels": 5,
+    "messageData": 1
+  },
+  "upstream": {
+    "audio": { "hex": "12131a0c00000100ffffff7f0080d20420807d2801", "pcm": [0, 1, -1, 32767, -32768, 1234], "sample_rate": 16000, "num_channels": 1 },
+    "message": { "hex": "22120a107b2267617465223a226d75746564227d", "data": { "gate": "muted" } }
+  },
+  "downstream": {
+    "audio": { "hex": "1229080112154f7574707574417564696f5261774672616d6523301a080500fbff2c01d4fe20c0bb012801", "pcm": [5, -5, 300, -300], "sample_rate": 24000, "num_channels": 1 },
+    "interruption": { "hex": "2a1708021213496e74657272757074696f6e4672616d652330" },
+    "message": { "hex": "22190a177b22706f6e67223a20313736353433323130303030307d", "data": { "pong": 1765432100000 } }
+  }
+}

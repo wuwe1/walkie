@@ -1,0 +1,47 @@
+#!/bin/sh
+# 统一入口。serve 起通话服务；wait / say 是电话那头的 agent 用的
+ROOT="$(cd "$(dirname "$0")/.." && pwd)"
+SOCK="${WALKIE_STATE:-$HOME/.local/state/walkie}/agent.sock"
+api() { path="$1"; shift; exec curl -sS --fail-with-body --unix-socket "$SOCK" "$@" "http://walkie$path"; }
+NLTK="$ROOT/.venv/nltk_data"
+case "$1" in
+  setup)
+    # 在 nix develop 里跑。Pipecat 切英文句子要 nltk 的 punkt_tab；nltk 3.10 自己下载时有 SSRF 防护，
+    # 域名被透明代理解析成保留地址时会拒绝下载，所以用 curl 取
+    set -e
+    cd "$ROOT" && uv sync
+    mkdir -p "$NLTK/tokenizers"
+    zip="$(mktemp)"
+    curl -sSfL -o "$zip" https://raw.githubusercontent.com/nltk/nltk_data/gh-pages/packages/tokenizers/punkt_tab.zip
+    unzip -q -o "$zip" -d "$NLTK/tokenizers" && rm -f "$zip"
+    echo "装好了：.venv 和 $NLTK" ;;
+  serve)
+    # 手机经 https://<本机>.ts.net 进来：Safari 只在 HTTPS 页面里给麦克风。
+    # serve 归这里管。用 --bg：macOS 上用的是 Tailscale.app 时，
+    # 前台模式的 tailscale serve 起不来。重复设置无副作用；服务停了，手机打开会是 502
+    tailscale serve --bg --https=443 "http://127.0.0.1:${WALKIE_PORT:-7860}" >/dev/null
+    NLTK_DATA="$NLTK" exec "$ROOT/.venv/bin/python" -I -m walkie.server ;;
+  test)
+    # 在 nix develop 里跑：Python 测试，加上通话页的 Node 测试
+    cd "$ROOT" && "$ROOT/.venv/bin/python" -I -m pytest -q && node --test tests/*.test.mjs ;;
+  wait)
+    # 阻塞到有事件（默认最多 600 秒），每行一个 JSON；超时什么也不输出、退出码 0
+    api "/wait?timeout=${2:-600}" --max-time "$(( ${2:-600} + 5 ))" ;;
+  say)
+    shift
+    [ $# -gt 0 ] || { echo "用法: walkie say <要念给对方听的话>" >&2; exit 2; }
+    api /say --data-binary "$*" ;;
+  voice)
+    [ $# -eq 2 ] || { echo "用法: walkie voice <音色>（walkie status 列出可选的）" >&2; exit 2; }
+    api /voice --data-binary "$2" ;;
+  status)
+    api /status ;;
+  *) echo "用法: walkie <子命令>
+  setup        装依赖（在 nix develop 里跑）
+  serve        起通话服务（127.0.0.1:\${WALKIE_PORT:-7860}，手机经 tailscale serve 的 HTTPS 进来）
+  test         跑测试（在 nix develop 里跑）
+  wait [秒]    等手机那边的事件：connected / heard（用户说的话）/ hangup
+  say <文字>   念给手机那边听；按句切开边合成边播
+  voice <音色>  换音色，通话中立刻生效
+  status       有没有在通话、当前音色和可选音色" >&2; exit 2 ;;
+esac
