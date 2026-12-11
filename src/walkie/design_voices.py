@@ -1,7 +1,7 @@
 """用 Qwen3-TTS VoiceDesign（1.7B）按描述生成候选声音，存成 Base 模型克隆用的参考音频 + 文字。
 
 预设音色（CustomVoice）念得僵：参考音频本身说得越像聊天，克隆出来越自然，所以台词也写成口语。
-用法：python spike/design_voices.py [只生成这些名字...]
+用法：walkie design-voices [只生成这些名字...]；不给名字就全部重新生成，已有的同名音色会被覆盖。
 """
 
 import sys
@@ -26,6 +26,8 @@ CANDIDATES = {
 
 
 def main(only: list[str]):
+    if unknown := set(only) - CANDIDATES.keys():
+        raise SystemExit(f"没有这些候选：{', '.join(sorted(unknown))}；可选：{', '.join(CANDIDATES)}")
     OUT.mkdir(parents=True, exist_ok=True)
     model = load_model("mlx-community/Qwen3-TTS-12Hz-1.7B-VoiceDesign-bf16")
     for name, desc in CANDIDATES.items():

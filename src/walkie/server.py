@@ -268,7 +268,7 @@ def main():
     if GRACE_S < 0:
         raise SystemExit(f"WALKIE_GRACE_S={GRACE_S}：不能是负的；0 就是一断就算挂断")
     if not voices():
-        raise SystemExit(f"还没有声音：先跑 spike/design_voices.py 生成（{VOICES}）")
+        raise SystemExit(f"还没有声音：先跑 walkie design-voices 生成（{VOICES}）")
     voice = os.environ.get("WALKIE_VOICE", voices()[0])
     if voice not in voices():
         raise SystemExit(f"WALKIE_VOICE={voice} 不在 {VOICES} 里，可选：{', '.join(voices())}")

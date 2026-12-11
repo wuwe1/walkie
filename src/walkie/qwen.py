@@ -21,7 +21,7 @@ from walkie import STATE
 
 ASR_MODEL = "mlx-community/Qwen3-ASR-0.6B-8bit"
 # Base 模型 + 克隆：预设音色（CustomVoice）念得僵，改为克隆 VOICES 里的参考音频。
-# 参考音频由 VoiceDesign 按描述生成（spike/design_voices.py），说得越像聊天，克隆出来越自然。
+# 参考音频由 VoiceDesign 按描述生成（walkie design-voices），说得越像聊天，克隆出来越自然。
 TTS_MODEL = "mlx-community/Qwen3-TTS-12Hz-0.6B-Base-bf16"
 TTS_RATE = 24000  # Qwen3-TTS 的输出采样率
 VOICES = STATE / "voices"  # <名字>.wav + <名字>.txt（wav 里说的话）
