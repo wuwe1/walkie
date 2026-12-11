@@ -1,6 +1,7 @@
 """量从说完到听到第一声要多久：合成一句问话，像通话页那样连 /ws 实时播出去，自己当会话回一句固定的话。
 
-量的是管线（VAD、ASR、TTS、send-ahead），不含会话想的时间。顺便核对：每一句都到了会话，会话的话原样念了。
+第一声通常是前台（或者垫话的预合成短句）；会话的回话随后到。量的是管线（VAD、ASR、前台、TTS、send-ahead），
+不含会话想的时间。顺便核对：每一句都到了会话，walkie/front 的 reply 就是前台念的话，会话的话原样念了。
 最后把收到的声音识别一遍，确认量到的是回话。
 
 会连 /ws、会从 agent 接口取事件：别对着正在用的服务跑，会把通话和事件抢走（正在通话时直接拒绝）。
@@ -116,7 +117,7 @@ async def ask(ws, got: Frames, pcm: np.ndarray, speech_end: float, seconds: floa
 
 
 async def agent(s: aiohttp.ClientSession, heard: list[dict]):
-    """收到用户的每句话都回 REPLY。"""
+    """收到用户的每句话都回 REPLY（前台答过的也回，好量会话的话有没有原样念）。"""
     while True:
         async with s.get("http://walkie/next?timeout=30", timeout=aiohttp.ClientTimeout(total=40)) as r:
             body = await r.text()
@@ -148,11 +149,16 @@ async def call(pcm: np.ndarray, speech_end: float, n: int, seconds: float):
 
 
 def check(heard: list[dict], page: list[dict], n: int) -> list[str]:
-    """每一句都到了会话；会话的话原样念了。返回不对的地方。页面按顺序收到每一句要念的话（say）。"""
+    """S5、S6：每一句都到了会话；前台念的就是 walkie/front 里的 reply；会话的话原样念了。返回不对的地方。
+
+    页面按顺序收到每一句要念的话（say）。每一轮先是前台的回复，再是会话的 REPLY；预合成短句不算。
+    """
+    from walkie.front import CANNED
+
     problems = [] if len(heard) == n else [f"问了 {n} 遍，会话收到 {len(heard)} 句"]
-    said = [m["say"] for m in page if "say" in m]
+    said = [m["say"] for m in page if "say" in m and m["say"] not in CANNED]
     for k, m in enumerate(heard, 1):
-        for who, want in (("会话", REPLY),):
+        for who, want in (("前台", m["metadata"]["walkie/front"].get("reply", "")), ("会话", REPLY)):
             got = ""
             while said and len(got) < len(want) and want.startswith(got + said[0]):
                 got += said.pop(0)
@@ -191,7 +197,7 @@ def main():
     firsts.sort()
     print(f"说完到第一声：p50 {quantile(firsts, 0.5):.2f}s，p90 {quantile(firsts, 0.9):.2f}s（{len(firsts)} 遍）")
     problems = check(heard, page, args.n)
-    print("\n".join(problems) if problems else "每一句都到了会话；会话的话原样念了")
+    print("\n".join(problems) if problems else "每一句都到了会话；前台念的和 walkie/front 一致；会话的话原样念了")
 
     from mlx_audio.stt import load as load_stt
 

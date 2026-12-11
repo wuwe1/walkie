@@ -47,6 +47,22 @@ def skip_silence(audio: np.ndarray) -> np.ndarray:
     return audio[max(0, loud[0] - TTS_RATE // 50) :] if len(loud) else audio[:0]
 
 
+# 预合成的短句：(音色, 文字) → 24kHz 的 int16 PCM。念它们不用等 TTS
+canned: dict[tuple[str, str], bytes] = {}
+
+
+def can(model, voice: str, texts) -> None:
+    """用 voice 预合成 texts，放进 canned。在 MLX 线程里跑，阻塞到合成完，一句不到一秒。"""
+
+    def run():
+        ref = dict(ref_audio=str(VOICES / f"{voice}.wav"), ref_text=(VOICES / f"{voice}.txt").read_text().strip())
+        for text in texts:
+            audio = skip_silence(np.concatenate([np.array(r.audio) for r in model.generate(text=text, **ref)]))
+            canned[(voice, text)] = (np.clip(audio, -1, 1) * 32767).astype(np.int16).tobytes()
+
+    _mlx.submit(run).result()
+
+
 def load_models(asr_model: str = ASR_MODEL, tts_model: str = TTS_MODEL):
     """加载并预热两个模型。第一次调用要一两秒编译，放在启动时而不是第一通电话里。"""
     from mlx_audio.stt import load as load_stt
@@ -117,6 +133,10 @@ class Qwen3TTSService(TTSService):
         return True
 
     async def run_tts(self, text: str, context_id: str) -> AsyncGenerator[Frame, None]:
+        if (pcm := canned.get((self._settings.voice, text))) is not None:
+            audio = await self._resampler.resample(pcm, TTS_RATE, self.sample_rate)
+            yield TTSAudioRawFrame(audio=audio, sample_rate=self.sample_rate, num_channels=1, context_id=context_id)
+            return
         loop = asyncio.get_running_loop()
         chunks: asyncio.Queue = asyncio.Queue()
         stop = threading.Event()  # 被打断时让工作线程停下，不白白占着 GPU

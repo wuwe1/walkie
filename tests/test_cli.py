@@ -11,6 +11,7 @@ import uvicorn
 
 from walkie import cli, server
 from walkie.bridge import Bridge
+from walkie.front import Front
 
 
 @pytest.fixture
@@ -19,7 +20,7 @@ def agent(monkeypatch):
     state = tempfile.TemporaryDirectory(prefix="w")  # pytest 的 tmp_path 太长，超过 unix socket 路径的上限
     sock = Path(state.name) / "agent.sock"
     monkeypatch.setattr(cli, "SOCK", sock)
-    server.bridge, server.call = Bridge(), None
+    server.bridge, server.front, server.call = Bridge(), Front(key=None), None
     srv = uvicorn.Server(uvicorn.Config(server.agent, uds=str(sock), log_level="warning"))
     loop = asyncio.new_event_loop()
     thread = threading.Thread(target=loop.run_until_complete, args=(srv.serve(),))
@@ -76,7 +77,7 @@ def test_next_prints_json_lines_and_nothing_on_timeout(agent, capsys):
 
 def test_status(agent, capsys):
     code, [s], _ = run(capsys, "status")
-    assert code == 0 and s["call"] is None and s["tasks"] == []
+    assert code == 0 and s["call"] is None and s["tasks"] == [] and s["front"] == "off"
 
 
 def test_not_running(monkeypatch, capsys):

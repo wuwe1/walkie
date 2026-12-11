@@ -30,11 +30,12 @@ def test_lead_is_how_far_audio_runs_ahead_of_real_time():
     assert lead([]) == 0.0
 
 
-def test_check_finds_what_the_session_said():
+def test_check_pairs_what_was_said_with_the_front_and_the_session():
     from walkie.bench import REPLY, check
+    from walkie.front import FILLER
 
-    heard = [{"metadata": {"walkie/front": {"handled": "none"}}}]
-    page = [{"heard": "问"}, {"say": REPLY}]
+    heard = [{"metadata": {"walkie/front": {"handled": "acked", "reply": "好，我让它看看。"}}}]
+    page = [{"heard": "问"}, {"say": FILLER}, {"say": "好，我让它看看。"}, {"say": REPLY}]
     assert check(heard, page, 1) == []
     assert check(heard, page[:-1], 1) != []  # 会话的话没念
     assert check(heard, page, 2) != []  # 少了一句

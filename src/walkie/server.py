@@ -1,4 +1,4 @@
-"""通话服务：手机的网页经 WebSocket 打进来，Qwen3-ASR 听、Qwen3-TTS 说，中间接一个 agent 会话。
+"""通话服务：手机的网页经 WebSocket 打进来，Qwen3-ASR 听、Qwen3-TTS 说，前台先接话，后面接一个 agent 会话。
 
 为什么不用 WebRTC：手机上的 tailscale 如果跑在别的 VPN 里，就不是系统网卡，Safari 的 ICE 候选只有
 那个 VPN 的 TUN 地址和代理出口，没有 tailnet 地址。所以音频也走网页那条 HTTPS：wss://<本机>.ts.net/ws。
@@ -6,8 +6,8 @@
 页面是自己写的（web/），/ 给页面，/ws 给 WebSocket。不用 Pipecat 的 prebuilt 网页和 runner：prebuilt
 断线从不重连、播放没有 jitter buffer；runner 要 bot() 写在 __main__ 里，还要覆盖它的 /start。
 
-一句话的路线：VAD 切出来，ASR 识别，交给桥（bridge），会话用 `walkie next` 取走，
-用 `walkie reply` / `walkie task` 回话。会话不在这个进程里，
+一句话的路线：VAD 切出来，ASR 识别，交给前台（front）接话，再连同前台的处理结果交给桥（bridge），
+会话用 `walkie next` 取走，用 `walkie reply` / `walkie task` 回话。会话不在这个进程里，
 所以电话那头可以是任何会跑命令的东西（比如一个 Claude Code 会话）。
 
 跑法：WALKIE_PORT=7860 python -I -m walkie.server
@@ -38,7 +38,8 @@ from walkie import STATE
 from walkie.bridge import Bridge, BridgeError, Usage, speakable
 from walkie.call import Call
 from walkie.floor import Floor, Speech, Spoken, Utterance, sentences
-from walkie.qwen import VOICES, Qwen3ASRService, Qwen3TTSService, load_models, voices
+from walkie.front import CANNED, GREETING, Front
+from walkie.qwen import VOICES, Qwen3ASRService, Qwen3TTSService, can, load_models, voices
 from walkie.transport import PhoneSerializer, PhoneTransport
 
 WEB = Path(__file__).parent / "web"
@@ -53,7 +54,10 @@ ASR = TTS = None  # main() 里加载
 voice = ""  # 下一通电话也沿用；重启服务回到 WALKIE_VOICE
 
 bridge = Bridge()
+front = Front(key=os.environ.get("DEEPSEEK_API_KEY"))
 call: Call | None = None  # 同一时间只有一通电话
+_turn = asyncio.Lock()  # 一句一句来：前台的回复和交给会话的顺序都跟用户说的顺序一致
+_background: set[asyncio.Task] = set()
 
 
 class PipelineConnection:
@@ -76,13 +80,26 @@ async def say(items: list[Speech]) -> None:
 
 
 async def heard(text: str) -> None:
-    """用户说完一句：交给会话。"""
-    if call is not None:
-        bridge.user_message(text, {"handled": "none"})
+    """用户说完一句：前台先接话，再连同前台的处理结果交给会话。"""
+    async with _turn:
+        mine = Utterance()
+        at = 0
+
+        async def speak(t: str, canned: bool) -> None:
+            nonlocal at
+            if canned:  # 预合成的短句自成一段：它被打断，不影响前台接着说
+                await say([Speech(t, Utterance())])
+            else:
+                await say([Speech(t, mine, at)])
+                at += len(t)
+
+        result = await front.answer(text, bridge.brief(), speak)
+        if call is not None:
+            bridge.user_message(text, result)
 
 
-def spoken(_s: Speech) -> None:
-    pass
+def spoken(s: Speech) -> None:
+    front.note("前台" if s.utterance.message is None else "助手", s.text)
 
 
 def cut(utterances: list[Utterance]) -> None:
@@ -161,7 +178,12 @@ async def ws(websocket: WebSocket):
         global call
         if call is None:
             call = Call(conn, grace_s=GRACE_S, on_end=call_ended)
+            front.history.clear()
             bridge.start_call()
+            # 不在这里等：pipeline 还在启动，念的话要等 StartFrame 走到 Floor
+            greet = asyncio.create_task(call.say([Speech(GREETING, Utterance())]))
+            _background.add(greet)
+            greet.add_done_callback(_background.discard)
         else:
             await call.attach(conn)  # 重连，或者顶掉旧连接：还是这通电话
 
@@ -230,7 +252,7 @@ async def task_update(task_id: str, request: Request):
 
 @agent.post("/voice")
 async def set_voice(request: Request):
-    """换音色：正在通话就立刻生效，之后的电话也沿用。"""
+    """换音色：正在通话就立刻生效，之后的电话也沿用。预合成的短句跟着重新合成。"""
     global voice
     name = await text_body(request)
     if name not in voices():
@@ -238,6 +260,8 @@ async def set_voice(request: Request):
     voice = name
     if call is not None and isinstance(call.conn, PipelineConnection):
         await call.conn.worker.queue_frame(TTSUpdateSettingsFrame(delta=TTSSettings(voice=name)))
+    if TTS is not None:
+        await asyncio.to_thread(can, TTS, name, CANNED)
     return {"voice": voice}
 
 
@@ -250,7 +274,7 @@ async def status():
             "state": "reconnecting" if call.reconnecting else "connected",
             "muted": call.muted,
         }
-    return {"call": state, **bridge.status(), "voice": voice, "voices": voices()}
+    return {"call": state, **bridge.status(), "front": front.state(), "voice": voice, "voices": voices()}
 
 
 # 通话内容不落盘：pipecat 在 DEBUG 级会把要念的句子打进日志，所以只留 INFO 以上
@@ -271,7 +295,7 @@ async def serve():
         uvicorn.Server(uvicorn.Config(phone, host="127.0.0.1", port=PORT, ws_ping_interval=5, ws_ping_timeout=5)),
         uvicorn.Server(uvicorn.Config(agent, uds=str(SOCK), log_level="warning")),
     ]
-    logger.info(f"通话：http://127.0.0.1:{PORT}/  会话接口：{SOCK}")
+    logger.info(f"通话：http://127.0.0.1:{PORT}/  会话接口：{SOCK}  前台：{front.state()}")
     # 两个 server 各自接管 SIGINT；后装的先退，退出时把信号还给前一个，所以 Ctrl-C 两个都会停
     await asyncio.gather(*(s.serve() for s in servers))
 
@@ -289,7 +313,8 @@ def main():
     if voice not in voices():
         raise SystemExit(f"WALKIE_VOICE={voice} 不在 {VOICES} 里，可选：{', '.join(voices())}")
     ASR, TTS = load_models()
-    logger.info("模型已加载")
+    can(TTS, voice, CANNED)
+    logger.info("模型已加载，短句已预合成")
     asyncio.run(serve())
 
 

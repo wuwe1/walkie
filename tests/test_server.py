@@ -1,4 +1,4 @@
-"""通话端口和会话接口的冒烟测试：不加载模型。TTS 换成假的（记下收到的文字，回一段静音）。"""
+"""通话端口和会话接口的冒烟测试：不加载模型。TTS 换成假的（记下收到的文字，回一段静音），前台指向假的 DeepSeek。"""
 
 import asyncio
 import json
@@ -13,8 +13,10 @@ from pipecat.frames.frames import TranscriptionFrame, TTSAudioRawFrame, VADUserS
 from pipecat.services.settings import TTSSettings
 from pipecat.services.tts_service import TTSService
 
+from fake_deepseek import deepseek
 from walkie import server
 from walkie.bridge import Bridge
+from walkie.front import FORWARD, GREETING, Front
 
 GRACE = 0.5
 
@@ -44,9 +46,11 @@ def free_port() -> int:
 
 
 @asynccontextmanager
-async def running():
-    """起通话端口和会话接口；通话和桥每次都从空开始。"""
+async def running(front: Front | None = None):
+    """起通话端口和会话接口；通话、桥、前台每次都从空开始。"""
     server.bridge = Bridge()
+    server.front = front or Front(key=None)
+    server._turn = asyncio.Lock()
     server.call = None
     server.voice = "test"
     server.GRACE_S = GRACE
@@ -147,6 +151,15 @@ def test_ping_pong_and_mute():
     asyncio.run(go())
 
 
+def test_a_new_call_is_greeted_with_the_canned_phrase():
+    async def go():
+        async with running() as (http, base, _):
+            async with http.ws_connect(base.replace("http", "ws") + "/ws") as ws:
+                assert await recv_message(ws, skip=()) == {"say": GREETING}
+
+    asyncio.run(go())
+
+
 def test_reconnect_within_grace_is_invisible_to_the_session():
     async def go():
         async with running() as (http, base, local):
@@ -180,8 +193,8 @@ def test_hangup_from_the_page_is_immediate():
     asyncio.run(go())
 
 
-def test_every_sentence_goes_to_the_session_and_the_page():
-    """页面靠 {"heard"} 亮"想"、放进转写栏；会话收到 A2A 的 user Message。"""
+def test_without_the_front_every_sentence_goes_to_the_session():
+    """前台没开（没有 key）：念预合成的"我转给它。"，这句标 handled: none 交给会话；页面也收到 heard。"""
 
     async def go():
         async with running() as (http, base, local):
@@ -193,6 +206,33 @@ def test_every_sentence_goes_to_the_session_and_the_page():
                 assert m["parts"] == [{"text": "帮我看看 CI"}]
                 assert m["contextId"] == connected["call"]["contextId"]
                 assert m["metadata"] == {"walkie/front": {"handled": "none"}}
+                assert FORWARD in FakeTTS.said
+
+    asyncio.run(go())
+
+
+def test_every_sentence_reaches_the_session_marked_with_what_the_front_said():
+    """S6：每一句都送到会话；walkie/front 的 reply 就是前台交给 TTS 念的话。"""
+    replies = ["答你好，我在。", "转好，我让它看看。", "答"]
+
+    async def go():
+        async with deepseek(replies) as url, running(Front(url=url, key="k")) as (http, base, local):
+            async with http.ws_connect(base.replace("http", "ws") + "/ws"):
+                await take(local)
+                for text in ("喂", "帮我看看 CI", "嗯"):
+                    await hear(text)
+                got = user_messages(await take_until(local, lambda e: len(user_messages([e])) and
+                                                     e["message"]["parts"][0]["text"] == "嗯"))
+                assert [m["parts"][0]["text"] for m in got] == ["喂", "帮我看看 CI", "嗯"]
+                assert [m["metadata"]["walkie/front"] for m in got] == [
+                    {"handled": "answered", "reply": "你好，我在。"},
+                    {"handled": "acked", "reply": "好，我让它看看。"},
+                    {"handled": "answered", "reply": ""},
+                ]
+                await asyncio.sleep(0.3)
+                assert [s for s in FakeTTS.said if s != GREETING] == ["你好，我在。", "好，我让它看看。"]
+
+    asyncio.run(go())
 
 
 def test_reply_is_spoken_verbatim():
@@ -209,7 +249,7 @@ def test_reply_is_spoken_verbatim():
                     m = (await r.json())["message"]
                 assert m["role"] == "ROLE_AGENT" and m["parts"] == [{"text": text}]
                 await asyncio.sleep(0.5)
-                said = FakeTTS.said
+                said = [s for s in FakeTTS.said if s != GREETING]
                 assert said == ["看了，手机只能连三台。", "端口是 22 和 443！", "其余的都关了"]
                 assert "".join(said) == text
 
@@ -234,7 +274,7 @@ def test_task_say_is_spoken_and_unspeakable_text_is_refused():
                 assert event["status"]["state"] == "TASK_STATE_COMPLETED"
                 assert event["status"]["message"]["parts"] == [{"text": "改好了。"}]
                 await asyncio.sleep(0.3)
-                assert FakeTTS.said == ["好，我开始改。", "改好了。"]
+                assert [s for s in FakeTTS.said if s != GREETING] == ["好，我开始改。", "改好了。"]
 
     asyncio.run(go())
 
@@ -246,6 +286,7 @@ def test_an_interrupted_reply_comes_back_with_where_it_stopped():
         async with running() as (http, base, local):
             async with http.ws_connect(base.replace("http", "ws") + "/ws"):
                 await take(local)
+                await asyncio.sleep(0.3)  # 问候念完
                 FakeTTS.delay = 0.3
                 async with local.post("http://walkie/reply", data="第一句。第二句。第三句。".encode()) as r:
                     m = (await r.json())["message"]
@@ -275,14 +316,14 @@ def test_a_new_next_supersedes_the_one_still_waiting():
 
 
 def test_what_was_said_never_reaches_the_log():
-    """通话内容不落盘：按线上的日志级别收日志，听到的原话和会话的话都不能出现在里面。"""
+    """通话内容不落盘：按线上的日志级别收日志，听到的原话、前台的回复和会话的话都不能出现在里面。"""
     from loguru import logger
 
     lines = []
     sink = logger.add(lambda m: lines.append(str(m)), level=server.LOG_LEVEL)
 
     async def go():
-        async with running() as (http, base, local):
+        async with deepseek(["答机密的回答。"]) as url, running(Front(url=url, key="k")) as (http, base, local):
             async with http.ws_connect(base.replace("http", "ws") + "/ws") as ws:
                 await take(local)
                 await hear("机密的一句话")
@@ -296,4 +337,4 @@ def test_what_was_said_never_reaches_the_log():
         asyncio.run(go())
     finally:
         logger.remove(sink)
-    assert lines and not any(s in l for l in lines for s in ("机密的一句话", "机密的回话"))
+    assert lines and not any(s in l for l in lines for s in ("机密的一句话", "机密的回答", "机密的回话"))
