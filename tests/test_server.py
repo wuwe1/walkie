@@ -338,3 +338,33 @@ def test_what_was_said_never_reaches_the_log():
     finally:
         logger.remove(sink)
     assert lines and not any(s in l for l in lines for s in ("机密的一句话", "机密的回答", "机密的回话"))
+
+
+def test_speaking_never_needs_nltk(monkeypatch):
+    """setup 不再下载 nltk 的 punkt_tab：念的话都是 TTSSpeakFrame，不经过 Pipecat 按英文切句。
+
+    只有 PipelineWorker 启动时会在后台预热一次分句器，失败了它自己吞掉。
+    """
+    import traceback
+
+    import pipecat.utils.string
+
+    callers = []
+
+    def tokenizer():
+        callers.append(traceback.extract_stack()[-2].name)
+        return lambda text: [text]
+
+    monkeypatch.setattr(pipecat.utils.string, "_sent_tokenizer", tokenizer)
+
+    async def go():
+        async with running() as (http, base, local):
+            async with http.ws_connect(base.replace("http", "ws") + "/ws"):
+                await take(local)
+                async with local.post("http://walkie/reply", data="Hello there. 端口是 22。".encode()) as r:
+                    assert r.status == 200
+                await asyncio.sleep(0.5)
+                assert "Hello there. 端口是 22。" in FakeTTS.said
+
+    asyncio.run(go())
+    assert set(callers) <= {"warm_deferred_imports"}

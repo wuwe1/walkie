@@ -1,27 +1,21 @@
 #!/bin/sh
 # 统一入口。serve 起通话服务；next / reply / task / status / voice 是电话那头的会话用的（walkie.cli）
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
-NLTK="$ROOT/.venv/nltk_data"
 # 前台的 DeepSeek key 放在这个文件里，设 DEEPSEEK_API_KEY 一个变量，文件 0600。没有就不开前台，每句直接交给会话
 ENV="${XDG_CONFIG_HOME:-$HOME/.config}/walkie/env"
 load_env() { if [ -f "$ENV" ]; then set -a; . "$ENV"; set +a; fi; }
 case "$1" in
   setup)
-    # 在 nix develop 里跑。Pipecat 切英文句子要 nltk 的 punkt_tab；nltk 3.10 自己下载时有 SSRF 防护，
-    # 域名被透明代理解析成保留地址时会拒绝下载，所以用 curl 取
+    # 在 nix develop 里跑
     set -e
     cd "$ROOT" && uv sync
-    mkdir -p "$NLTK/tokenizers"
-    zip="$(mktemp)"
-    curl -sSfL -o "$zip" https://raw.githubusercontent.com/nltk/nltk_data/gh-pages/packages/tokenizers/punkt_tab.zip
-    unzip -q -o "$zip" -d "$NLTK/tokenizers" && rm -f "$zip"
-    echo "装好了：.venv 和 $NLTK" ;;
+    echo "装好了：.venv" ;;
   serve)
     # 手机经 https://<本机>.ts.net 进来：Safari 只在 HTTPS 页面里给麦克风。
     # serve 归这里管。用 --bg：macOS 上用的是 Tailscale.app 时，
     # 前台模式的 tailscale serve 起不来。重复设置无副作用；服务停了，手机打开会是 502
     tailscale serve --bg --https=443 "http://127.0.0.1:${WALKIE_PORT:-7860}" >/dev/null
-    load_env; NLTK_DATA="$NLTK" exec "$ROOT/.venv/bin/python" -I -m walkie.server ;;
+    load_env; exec "$ROOT/.venv/bin/python" -I -m walkie.server ;;
   design-voices)
     # 按描述生成音色的参考录音（VoiceDesign 1.7B），存进 voices/；切换已有音色用 voice
     shift; exec "$ROOT/.venv/bin/python" -I -m walkie.design_voices "$@" ;;
