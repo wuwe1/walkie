@@ -38,6 +38,15 @@ def _on_mlx(fn, *args, **kwargs):
     return asyncio.get_running_loop().run_in_executor(_mlx, lambda: fn(*args, **kwargs))
 
 
+QUIET = 0.02  # 振幅低于它算静音
+
+
+def skip_silence(audio: np.ndarray) -> np.ndarray:
+    """去掉开头的静音，留 20ms。克隆的声音每句开头有 0.1 到 0.9s 的静音，全是白等。"""
+    loud = np.flatnonzero(np.abs(audio) > QUIET)
+    return audio[max(0, loud[0] - TTS_RATE // 50) :] if len(loud) else audio[:0]
+
+
 def load_models(asr_model: str = ASR_MODEL, tts_model: str = TTS_MODEL):
     """加载并预热两个模型。第一次调用要一两秒编译，放在启动时而不是第一通电话里。"""
     from mlx_audio.stt import load as load_stt
@@ -134,9 +143,15 @@ class Qwen3TTSService(TTSService):
         try:
             await self.start_tts_usage_metrics(text)
             _mlx.submit(generate)
+            started = False
             while (chunk := await chunks.get()) is not None:
                 if isinstance(chunk, Exception):
                     raise chunk
+                if not started:
+                    chunk = skip_silence(chunk)
+                    if not len(chunk):
+                        continue
+                    started = True
                 await self.stop_ttfb_metrics()
                 pcm = (np.clip(chunk, -1, 1) * 32767).astype(np.int16).tobytes()
                 audio = await self._resampler.resample(pcm, TTS_RATE, self.sample_rate)
