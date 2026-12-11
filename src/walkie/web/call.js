@@ -7,6 +7,7 @@
 //   - 说：播放的音量；
 //   - 链路：WebSocket 的连接、重连；延迟读数是心跳 ping 的 RTT。
 //   转写栏是服务端发来的 {"heard"}（听到的）和 {"say"}（要念的），只留最近 3 句，只在内存里。
+// - 服务端在录音模式下会发 {"recording": true}：顶栏亮"录音中"，这一页里一直亮着。
 // - 说话不用按任何键。
 // - 挂断是拨杆（lever.js）：按住向右拖过 92% 再松手才挂，点按无效、中途松手弹回。屏幕上点哪里都不会挂断。
 // - 断了就重连，不限次数，退避 min(0.5s·1.6^n, 5s) 加抖动；联网、回到前台时立刻重拨。
@@ -36,6 +37,7 @@ const KNOB_INSET = 4; // 拨杆离槽边的距离，和 CSS 的 #knob 一致
 const $ = (id) => document.getElementById(id);
 const ui = {
   note: $("note"),
+  rec: $("rec"),
   mode: $("mode"),
   title: $("title"),
   sub: $("sub"),
@@ -378,9 +380,10 @@ function send(obj) {
   if (ws && ws.readyState === WebSocket.OPEN) ws.send(encodeMessage(obj));
 }
 
-// 服务端的控制消息：心跳的回音、听完的一句、要念的一句
+// 服务端的控制消息：心跳的回音、听完的一轮、要念的一句、在录音
 function onControl(msg) {
   if (typeof msg.pong === "number") rtt = Math.max(0, Date.now() - msg.pong);
+  if (msg.recording === true) ui.rec.hidden = false;
   if (typeof msg.heard === "string") {
     thinkingSince = performance.now();
     addLine("你", msg.heard);

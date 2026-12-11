@@ -127,6 +127,12 @@
         font: 700 22px/1 var(--sans);
         letter-spacing: -0.02em;
       }
+      /* 录音模式（walkie serve --record）：一直亮着 */
+      #rec {
+        padding: 2px 6px;
+        background: var(--ink);
+        color: var(--panel);
+      }
       #note {
         min-width: 0;
         margin-left: auto;
@@ -511,6 +517,7 @@
     <header class="bar">
       <span class="brand">walkie</span>
       <span class="k">CH 01 · 私有网络</span>
+      <span id="rec" class="k" hidden>REC · 录音中</span>
       <span id="note" class="k" role="status"></span>
     </header>
 

@@ -12,11 +12,15 @@ Silero VAD 停顿 0.2s 就触发一次判断（前面的 VADProcessor 只当触�
 """
 
 import asyncio
+import json
+import os
 import re
 import time
+import wave
 from concurrent.futures import ThreadPoolExecutor
-from dataclasses import dataclass, field
+from dataclasses import asdict, dataclass, field
 from importlib.resources import files
+from pathlib import Path
 
 import numpy as np
 import onnxruntime as ort
@@ -188,10 +192,11 @@ class Turns(FrameProcessor):
     - UserStoppedSpeakingFrame：这一轮结束（交出或者丢掉）。
     """
 
-    def __init__(self, *, judge: Judge, policy: Policy = Policy()):
+    def __init__(self, *, judge: Judge, policy: Policy = Policy(), recorder: "Recorder | None" = None):
         super().__init__()
         self._judge = judge
         self._policy = policy
+        self._recorder = recorder
         self._pre = bytearray()
         self._turn: Turn | None = None
         self._tasks: set[asyncio.Task] = set()
@@ -310,8 +315,37 @@ class Turns(FrameProcessor):
             f"一轮{'交出' if keep else '丢掉'}：说完 {waited:.2f}s（{self._policy.tier(s)}），停顿 {len(t.pauses)} 次，"
             f"asr {s.asr_s:.2f}s smart {s.audio_s:.3f}s eot {s.eot_s:.3f}s，p_text {s.p_text:.2f} p_audio {s.p_audio:.2f}"
         )
+        if self._recorder is not None:
+            meta = {"t0": round(t.t0, 3), "rate": RATE, "speech_at": round(t.speech_at, 3), "pauses": t.pauses,
+                    "decision": {"action": "commit" if keep else "drop", "waited": round(waited, 3)},
+                    "policy": asdict(self._policy)}
+            self._spawn(asyncio.to_thread(self._recorder.save, bytes(t.audio), meta))
 
     async def cleanup(self):
         await super().cleanup()
         for task in list(self._tasks):
             task.cancel()
+
+
+class Recorder:
+    """录音模式（walkie serve --record）：每一轮存一个 wav 和一个 json，放在本机 0700 的目录里。
+
+    json 里有这一轮每次停顿的位置、静音多久、文字、两个分数和要等多久，以及最后的决定；walkie replay 读它们。
+    """
+
+    def __init__(self, root: Path):
+        self.root = root
+        root.mkdir(parents=True, exist_ok=True)
+        root.chmod(0o700)
+
+    def save(self, audio: bytes, meta: dict) -> Path:
+        stamp = time.strftime("%Y%m%d-%H%M%S", time.localtime(meta["t0"])) + f".{int(meta['t0'] * 1000) % 1000:03d}"
+        wav = self.root / f"{stamp}.wav"
+        with os.fdopen(os.open(wav, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600), "wb") as f, wave.open(f, "wb") as w:
+            w.setnchannels(1)
+            w.setsampwidth(2)
+            w.setframerate(RATE)
+            w.writeframes(audio)
+        with os.fdopen(os.open(wav.with_suffix(".json"), os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600), "w") as f:
+            json.dump(meta, f, ensure_ascii=False, indent=1)
+        return wav

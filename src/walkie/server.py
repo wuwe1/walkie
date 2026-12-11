@@ -10,9 +10,10 @@
 会话用 `walkie next` 取走，用 `walkie reply` / `walkie task` 回话。会话不在这个进程里，
 所以电话那头可以是任何会跑命令的东西（比如一个 Claude Code 会话）。
 
-跑法：WALKIE_PORT=7860 python -I -m walkie.server
+跑法：WALKIE_PORT=7860 python -I -m walkie.server [--record]
 """
 
+import argparse
 import asyncio
 import json
 import os
@@ -41,7 +42,7 @@ from walkie.floor import Floor, Speech, Spoken, Utterance, sentences
 from walkie.front import CANNED, GREETING, Front
 from walkie.qwen import VOICES, Qwen3TTSService, can, load_models, voices
 from walkie.transport import PhoneSerializer, PhoneTransport
-from walkie.turns import VAD_STOP_S, Judge, Turns
+from walkie.turns import VAD_STOP_S, Judge, Recorder, Turns
 
 WEB = Path(__file__).parent / "web"
 PORT = int(os.environ.get("WALKIE_PORT", "7860"))
@@ -52,6 +53,7 @@ LEAD_S = float(os.environ.get("WALKIE_LEAD_S", "0.5"))
 GRACE_S = float(os.environ.get("WALKIE_GRACE_S", "15"))
 
 TTS = JUDGE = None  # main() 里加载
+RECORDER: Recorder | None = None  # 录音模式（--record）才有；没有就不落盘
 voice = ""  # 下一通电话也沿用；重启服务回到 WALKIE_VOICE
 
 bridge = Bridge()
@@ -164,7 +166,7 @@ async def ws(websocket: WebSocket):
             transport.input(),
             # 停顿 0.2s 只是触发一次判断；说完没有由 Turns 定
             VADProcessor(vad_analyzer=SileroVADAnalyzer(params=VADParams(stop_secs=VAD_STOP_S))),
-            Turns(judge=JUDGE),
+            Turns(judge=JUDGE, recorder=RECORDER),
             floor,
             Qwen3TTSService(model=TTS, voice=voice),
             transport.output(),
@@ -177,6 +179,8 @@ async def ws(websocket: WebSocket):
     @transport.event_handler("on_client_connected")
     async def on_connected(_transport, _client):
         global call
+        if RECORDER is not None:  # 页面一直亮着"录音中"
+            await conn.worker.queue_frame(OutputTransportMessageUrgentFrame(message={"recording": True}))
         if call is None:
             call = Call(conn, grace_s=GRACE_S, on_end=call_ended)
             front.history.clear()
@@ -278,7 +282,7 @@ async def status():
     return {"call": state, **bridge.status(), "front": front.state(), "voice": voice, "voices": voices()}
 
 
-# 通话内容不落盘：pipecat 在 DEBUG 级会把要念的句子打进日志，所以只留 INFO 以上
+# 通话内容不落盘（录音模式除外）：pipecat 在 DEBUG 级会把要念的句子打进日志，所以只留 INFO 以上
 LOG_LEVEL = "INFO"
 
 
@@ -296,13 +300,18 @@ async def serve():
         uvicorn.Server(uvicorn.Config(phone, host="127.0.0.1", port=PORT, ws_ping_interval=5, ws_ping_timeout=5)),
         uvicorn.Server(uvicorn.Config(agent, uds=str(SOCK), log_level="warning")),
     ]
-    logger.info(f"通话：http://127.0.0.1:{PORT}/  会话接口：{SOCK}  前台：{front.state()}")
+    rec = f"  录音：{RECORDER.root}" if RECORDER else ""
+    logger.info(f"通话：http://127.0.0.1:{PORT}/  会话接口：{SOCK}  前台：{front.state()}{rec}")
     # 两个 server 各自接管 SIGINT；后装的先退，退出时把信号还给前一个，所以 Ctrl-C 两个都会停
     await asyncio.gather(*(s.serve() for s in servers))
 
 
 def main():
-    global TTS, JUDGE, voice
+    global TTS, JUDGE, RECORDER, voice
+    p = argparse.ArgumentParser(prog="walkie serve")
+    p.add_argument("--record", action="store_true",
+                   help=f"录音模式：每一轮的音频、各模型的打分和决定存进 {STATE / 'recordings'}（0700），给 walkie replay 调阈值")
+    args = p.parse_args()
     quiet_logs()
     if not 0 <= LEAD_S <= 2:
         raise SystemExit(f"WALKIE_LEAD_S={LEAD_S}：要在 0 到 2 秒之间，0.3 到 0.5 比较合适")
@@ -317,6 +326,8 @@ def main():
     JUDGE = Judge(asr)
     JUDGE.warm()
     can(TTS, voice, CANNED)
+    if args.record:
+        RECORDER = Recorder(STATE / "recordings")
     logger.info("模型已加载，短句已预合成")
     asyncio.run(serve())
 

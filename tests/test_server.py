@@ -18,6 +18,7 @@ from walkie import server
 from walkie.bridge import Bridge
 from walkie.floor import BargeIn
 from walkie.front import FILLER, GREETING, Front
+from walkie.turns import Recorder
 
 GRACE = 0.5
 
@@ -47,8 +48,9 @@ def free_port() -> int:
 
 
 @asynccontextmanager
-async def running(front: Front | None = None):
+async def running(front: Front | None = None, recorder: Recorder | None = None):
     """起通话端口和会话接口；通话、桥、前台每次都从空开始。"""
+    server.RECORDER = recorder
     server.bridge = Bridge()
     server.front = front or Front(key=None)
     server._turn = asyncio.Lock()
@@ -157,6 +159,17 @@ def test_a_new_call_is_greeted_with_the_canned_phrase():
         async with running() as (http, base, _):
             async with http.ws_connect(base.replace("http", "ws") + "/ws") as ws:
                 assert await recv_message(ws, skip=()) == {"say": GREETING}
+
+    asyncio.run(go())
+
+
+def test_recording_mode_is_shown_on_the_page_on_every_connection():
+    async def go():
+        with tempfile.TemporaryDirectory() as d:
+            async with running(recorder=Recorder(Path(d) / "recordings")) as (http, base, _):
+                for _ in range(2):  # 重连也再说一遍
+                    async with http.ws_connect(base.replace("http", "ws") + "/ws") as ws:
+                        assert await recv_message(ws) == {"recording": True}
 
     asyncio.run(go())
 

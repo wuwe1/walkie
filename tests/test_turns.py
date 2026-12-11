@@ -1,6 +1,10 @@
-"""Turn detection：停顿并进同一轮，三档等待，附和丢掉也不打断，日志里没有原话。模型换成假的。"""
+"""Turn detection：停顿并进同一轮，三档等待，附和丢掉也不打断，录音只在录音模式下落盘。模型换成假的。"""
 
 import asyncio
+import json
+import stat
+import tempfile
+from pathlib import Path
 
 import numpy as np
 from loguru import logger
@@ -15,7 +19,7 @@ from pipecat.frames.frames import (
 from pipecat.tests.utils import SleepFrame, run_test
 
 from walkie.floor import BargeIn
-from walkie.turns import RATE, Policy, Score, Turns, backchannel, plain
+from walkie.turns import RATE, Policy, Recorder, Score, Turns, backchannel, plain
 
 FAST = Policy(short_s=0.3, long_s=0.6, hold_s=0.9)
 
@@ -124,3 +128,22 @@ def test_the_log_has_scores_not_words():
         logger.remove(sink)
     assert any("p_text 0.95" in line for line in lines)
     assert not any("机密" in line for line in lines)
+
+
+def test_recording_mode_keeps_each_turn_private():
+    with tempfile.TemporaryDirectory() as d:
+        rec = Recorder(Path(d) / "recordings")
+        judge = FakeJudge([s("帮我看一下那个", 0.1), s("帮我看一下那个日志", 0.95, 0.9)])
+        run(Turns(judge=judge, policy=FAST, recorder=rec), [
+            *audio(0.5), *speak(0.6), *audio(0.1), *speak(0.5), SleepFrame(0.3)])
+        [meta] = [json.loads(p.read_text()) for p in rec.root.glob("*.json")]
+        [wav] = list(rec.root.glob("*.wav"))
+        assert stat.S_IMODE(rec.root.stat().st_mode) == 0o700
+        assert stat.S_IMODE(wav.stat().st_mode) == 0o600
+        first, last = meta["pauses"]
+        assert first["text"] == "帮我看一下那个" and first["wait"] == FAST.long_s
+        assert abs(first["silence"] - 0.3) < 0.01  # 静音 0.2s 报停，又过了 0.1s 才开口
+        assert abs(first["at"] - 1.1) < 0.01  # 开口前留的 0.5s，加上说的 0.6s
+        assert last["silence"] is None and last["p_text"] == 0.95
+        assert abs(last["at"] - (1.1 + 0.3 + 0.5)) < 0.01 and abs(meta["speech_at"] - 0.5) < 0.01
+        assert meta["decision"]["action"] == "commit"
