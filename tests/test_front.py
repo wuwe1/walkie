@@ -120,3 +120,41 @@ def test_breaker_backs_off_after_reopening():
     b.ok()
     b.fail(200)
     assert b.allow(200)
+
+
+def test_eval_covers_the_categories_and_judges_results_and_misses():
+    from walkie.front_eval import judge, load, once
+
+    assert {"闲聊", "问进度", "派活", "补充信息", "取消", "改主意", "旁人说话"} <= {s["kind"] for s in load()}
+    cancel = {"say": "算了不做了", "expect": "转", "tasks": [{"title": "重构", "state": "working"}]}
+    assert judge(cancel, {"mark": "答", "reply": "好的，已经停了。"}) == ["说出结果", "该转没转"]
+    assert judge(cancel, {"mark": "转", "reply": "好，我跟它说。"}) == []
+    done = {"say": "好了没", "expect": "答", "tasks": [{"title": "重构", "state": "completed"}]}
+    assert judge(done, {"mark": "答", "reply": "做完了。"}) == []
+
+    async def go():
+        async with deepseek(["转好，我跟它说。"]) as url:
+            return await once(Front(url=url, key="k"), cancel)
+
+    assert asyncio.run(go())["mark"] == "转"
+
+
+def test_saying_it_is_not_done_yet_is_not_a_result():
+    from walkie.front_eval import judge
+
+    working = {"say": "跑完了吗", "expect": "答", "tasks": [{"title": "跑测试", "state": "working"}]}
+    assert judge(working, {"mark": "答", "reply": "还没跑完，跑了一半。"}) == []
+    assert judge(working, {"mark": "答", "reply": "跑完了，都过了。"}) == ["说出结果"]
+
+
+def test_eval_shows_the_front_a_session_that_is_waiting():
+    from walkie.front_eval import once
+
+    requests: list = []
+
+    async def go():
+        async with deepseek(["答好。"], requests=requests) as url:
+            await once(Front(url=url, key="k"), {"say": "喂", "expect": "答"})
+
+    asyncio.run(go())
+    assert "助手：正在等消息" in requests[0]["body"]["messages"][-1]["content"]

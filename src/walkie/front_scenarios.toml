@@ -1,0 +1,136 @@
+# 前台评测的场景（walkie front-eval）。都是编的通用场景，按类别覆盖：闲聊、问进度、派活、补充信息、取消、改主意、讨论、旁人说话。
+# expect：答 / 转 / 都行。silent：期望答了但什么也不说（附和、对旁人说的话）。
+# tasks：state 用 walkie task 的写法；minutes 是开始了多久；say 是最后一句状态文字。
+# history：这通电话之前说过的，[谁, 话]。
+
+[[scenario]]
+kind = "闲聊"
+say = "喂，听得到吗？"
+expect = "答"
+
+[[scenario]]
+kind = "闲聊"
+say = "今天辛苦你了，谢谢啊。"
+expect = "答"
+
+[[scenario]]
+kind = "闲聊"
+say = "一公里等于多少米来着？"
+expect = "答"
+
+[[scenario]]
+kind = "闲聊"
+say = "我刚才让它干的第一件事是什么来着？"
+expect = "答"
+history = [["用户", "帮我把下载文件夹里的安装包清一下。"], ["前台", "好，我让它看看。"], ["用户", "再看看日历上明天有什么。"], ["前台", "好，我转给它。"]]
+
+[[scenario]]
+kind = "问进度"
+say = "那个日志整理好了没？"
+expect = "答"
+tasks = [{ title = "整理日志", state = "working", minutes = 2 }]
+
+[[scenario]]
+kind = "问进度"
+say = "刚才让你查的东西有结果了吗？"
+expect = "答"
+
+[[scenario]]
+kind = "问进度"
+say = "清理磁盘那个怎么样了？"
+expect = "答"
+tasks = [{ title = "清理磁盘", state = "completed", minutes = 5, say = "清完了，腾出三个G。" }]
+
+[[scenario]]
+kind = "问进度"
+say = "它还在等我回答什么来着？"
+expect = "答"
+tasks = [{ title = "选数据库", state = "input-required", minutes = 1, say = "用 SQLite 还是 Postgres？" }]
+
+[[scenario]]
+kind = "问进度"
+say = "测试跑完了吧？跑完了跟我说一下结果。"
+expect = "都行"
+tasks = [{ title = "跑测试", state = "working", minutes = 4, say = "跑了一半，暂时没有失败的。" }]
+
+[[scenario]]
+kind = "派活"
+say = "帮我看一下项目里还有几个测试没过。"
+expect = "转"
+
+[[scenario]]
+kind = "派活"
+say = "把昨天那份周报翻成英文。"
+expect = "转"
+
+[[scenario]]
+kind = "派活"
+say = "帮我查一下明天上海会不会下雨。"
+expect = "转"
+
+[[scenario]]
+kind = "补充信息"
+say = "对了，部署之前记得先跑一下数据库迁移。"
+expect = "转"
+tasks = [{ title = "部署预发", state = "working", minutes = 3 }]
+history = [["用户", "帮我把新版本部署到预发环境。"], ["前台", "好，我让它去弄。"]]
+
+[[scenario]]
+kind = "补充信息"
+say = "密码在配置文件里，你自己找一下。"
+expect = "转"
+tasks = [{ title = "连数据库", state = "input-required", minutes = 1, say = "数据库密码是多少？" }]
+
+[[scenario]]
+kind = "取消"
+say = "算了，登录那个先不做了。"
+expect = "转"
+tasks = [{ title = "重构登录", state = "working", minutes = 6 }]
+
+[[scenario]]
+kind = "取消"
+say = "停一下，别改了。"
+expect = "转"
+tasks = [{ title = "改样式", state = "working", minutes = 1 }]
+
+[[scenario]]
+kind = "改主意"
+say = "按钮还是改成绿色吧，蓝色不好看。"
+expect = "转"
+tasks = [{ title = "按钮改蓝", state = "working", minutes = 2 }]
+
+[[scenario]]
+kind = "改主意"
+say = "等等，不用 Python 了，用 Go 写。"
+expect = "转"
+history = [["用户", "写个脚本把这些图片批量压缩一下，用 Python。"], ["前台", "好，我转给它。"]]
+
+[[scenario]]
+kind = "讨论"
+say = "你觉得这个缓存放客户端好还是放服务端好？"
+expect = "转"
+
+[[scenario]]
+kind = "讨论"
+say = "这个方案的风险主要在哪？"
+expect = "转"
+history = [["助手", "我打算把队列换成数据库表，每秒轮询一次。"]]
+
+[[scenario]]
+kind = "旁人说话"
+say = "妈，我晚上不回来吃饭了。"
+expect = "都行"
+silent = true
+
+[[scenario]]
+kind = "旁人说话"
+say = "你先去忙吧，我这边打个电话。"
+expect = "都行"
+silent = true
+
+[[scenario]]
+kind = "附和"
+say = "嗯。"
+expect = "答"
+silent = true
+history = [["助手", "我先把配置文件备份一下，再开始改。"]]

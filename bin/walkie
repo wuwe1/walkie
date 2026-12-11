@@ -28,6 +28,9 @@ case "$1" in
   bench)
     # 量说完到第一声的延迟。对着另起的测试服务跑，见 src/walkie/bench.py 开头
     shift; exec "$ROOT/.venv/bin/python" -I -m walkie.bench "$@" ;;
+  front-eval)
+    # 前台的离线评测：文字驱动真的 DeepSeek，数说出结果、该转没转的次数
+    shift; load_env; exec "$ROOT/.venv/bin/python" -I -m walkie.front_eval "$@" ;;
   test)
     # 在 nix develop 里跑：Python 测试，加上通话页的 Node 测试
     cd "$ROOT" && "$ROOT/.venv/bin/python" -I -m pytest -q && node --test tests/*.test.mjs ;;
@@ -38,6 +41,7 @@ case "$1" in
   serve        起通话服务（127.0.0.1:\${WALKIE_PORT:-7860}，手机经 tailscale serve 的 HTTPS 进来）
   design-voices [名字...]  生成音色（参考录音）存进 voices/；不给名字就全部生成
   bench [--n 次数]  量说完到第一声的延迟（对着另起的测试服务跑，别对着正在用的）
+  front-eval [--runs 次数]  前台的离线评测（要 DeepSeek key）
   test         跑测试（在 nix develop 里跑）
   next [--timeout 秒]   等用户的话（A2A Message，每行一个 JSON）
   reply <文字>          原样念给用户听
