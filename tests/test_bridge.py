@@ -4,7 +4,7 @@ import asyncio
 
 import pytest
 
-from walkie.bridge import BadTransition, Bridge, NoSuchTask, NotInCall, Usage, speakable
+from walkie.bridge import BadTransition, Bridge, NoSuchTask, NotInCall, Superseded, Usage, speakable
 from walkie.floor import Utterance, sentences
 
 
@@ -100,7 +100,9 @@ def test_next_takes_everything_and_a_new_one_supersedes_the_old():
         old = asyncio.create_task(b.take(5))
         await asyncio.sleep(0.05)
         new = asyncio.create_task(b.take(5, session="s2"))
-        assert await asyncio.wait_for(old, 1) == []
+        with pytest.raises(Superseded) as e:
+            await asyncio.wait_for(old, 1)
+        assert e.value.exit == 6
         b.end_call()
         assert (await asyncio.wait_for(new, 1))[0]["call"]["state"] == "ended"
         assert b.status()["agent"]["session"] == "s2"

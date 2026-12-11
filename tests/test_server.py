@@ -304,10 +304,11 @@ def test_an_interrupted_reply_comes_back_with_where_it_stopped():
 def test_a_new_next_supersedes_the_one_still_waiting():
     async def go():
         async with running() as (http, base, local):
-            first = asyncio.create_task(take(local, 5))
+            first = asyncio.create_task(local.get("http://walkie/next?timeout=5"))
             await asyncio.sleep(0.2)
             second = asyncio.create_task(take(local, 5))
-            assert await asyncio.wait_for(first, 1) == []
+            async with await asyncio.wait_for(first, 1) as r:
+                assert r.status == 409 and (await r.json())["exit"] == 6
             async with http.ws_connect(base.replace("http", "ws") + "/ws"):
                 [connected] = await asyncio.wait_for(second, 2)
                 assert connected["call"]["state"] == "connected"

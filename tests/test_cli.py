@@ -84,3 +84,18 @@ def test_not_running(monkeypatch, capsys):
     monkeypatch.setattr(cli, "SOCK", Path("/nonexistent/agent.sock"))
     code, _, err = run(capsys, "status")
     assert code == 5 and "没在跑" in err
+
+
+def test_a_superseded_next_exits_6_and_says_why(agent, capsys):
+    import threading
+
+    codes = []
+    old = threading.Thread(target=lambda: codes.append(cli.main(["next", "--timeout", "5"])))
+    old.start()
+    while not server.bridge.status()["agent"]["waiting"]:
+        old.join(0.01)
+    new = threading.Thread(target=lambda: cli.main(["next", "--timeout", "0.5"]))
+    new.start()
+    old.join(3)
+    new.join(3)
+    assert codes == [6] and "另一个会话接管了" in capsys.readouterr().err

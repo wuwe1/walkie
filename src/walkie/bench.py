@@ -121,6 +121,8 @@ async def agent(s: aiohttp.ClientSession, heard: list[dict]):
     while True:
         async with s.get("http://walkie/next?timeout=30", timeout=aiohttp.ClientTimeout(total=40)) as r:
             body = await r.text()
+        if r.status != 200:
+            raise SystemExit(f"walkie next 失败：{body}")
         for line in body.splitlines():
             if (m := json.loads(line).get("message", {})).get("role") == "ROLE_USER":
                 heard.append(m)

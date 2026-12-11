@@ -40,6 +40,10 @@ class NotInCall(BridgeError):
     exit, status = 5, 409
 
 
+class Superseded(BridgeError):
+    exit, status = 6, 409
+
+
 # 念不出来的东西：代码（反引号、代码块）和链接
 _UNSPEAKABLE = re.compile(r"`|\b[a-z][a-z0-9+.-]*://|\bwww\.", re.IGNORECASE)
 
@@ -221,7 +225,7 @@ class Bridge:
                    gone: Callable[[], Awaitable[bool]] | None = None) -> list[dict]:
         """阻塞到有消息，一次取走攒下的全部；超时返回空。
 
-        同一时间只认最新的一个：新来的 next 会让还挂着的那个空手返回。gone 报告取消息的那头已经断开
+        同一时间只认最新的一个：新来的 next 会让还挂着的那个以 Superseded 返回。gone 报告取消息的那头已经断开
         （比如后台命令被杀了）：断开的不取，免得消息发给一个没人收的连接。
         """
         self._takers += 1
@@ -234,7 +238,9 @@ class Bridge:
         self._changed.set()
         try:
             while True:
-                if mine != self._takers or (gone and await gone()):
+                if mine != self._takers:
+                    raise Superseded("另一个会话接管了：同一时间只认最新的那个 walkie next")
+                if gone and await gone():
                     return []
                 if self._outbox:
                     got, self._outbox = self._outbox, []
