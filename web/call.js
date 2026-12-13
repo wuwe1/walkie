@@ -16,6 +16,7 @@
 // - 心跳：每 2s 发一个 ping，6s 什么都没收到就当连接死了（DERP 断了，TCP 不一定知道），换一条重连。
 // - 静音：麦克风的帧根本不发出去，同时告诉服务端一声。
 // - 挂断：先告诉服务端再关连接。只是断线的话，服务端会等一会儿（宽限期），这期间重连上还是同一通电话。
+import { gate, HANGUP, ping, readControl } from "./control.js";
 import { REST, committed, hint, isLeverKey, step } from "./lever.js";
 import { decode, encodeAudio, encodeMessage } from "./protobuf.js";
 
@@ -382,13 +383,14 @@ function send(obj) {
 
 // 服务端的控制消息：心跳的回音、听完的一轮、要念的一句、在录音
 function onControl(msg) {
-  if (typeof msg.pong === "number") rtt = Math.max(0, Date.now() - msg.pong);
-  if (msg.recording === true) ui.rec.hidden = false;
-  if (typeof msg.heard === "string") {
+  const { pong, recording, heard, say } = readControl(msg);
+  if (pong !== undefined) rtt = Math.max(0, Date.now() - pong);
+  if (recording) ui.rec.hidden = false;
+  if (heard !== undefined) {
     thinkingSince = performance.now();
-    addLine("你", msg.heard);
+    addLine("你", heard);
   }
-  if (typeof msg.say === "string") addLine("walkie", msg.say);
+  if (say !== undefined) addLine("walkie", say);
 }
 
 function connect() {
@@ -403,13 +405,13 @@ function connect() {
     attempt = 0;
     lostAt = 0;
     lastHeard = Date.now();
-    send({ gate: muted ? "muted" : "open" });
-    send({ ping: Date.now() }); // 马上量一次延迟，不等第一个心跳
+    send(gate(muted));
+    send(ping(Date.now())); // 马上量一次延迟，不等第一个心跳
     if (!startedAt) startedAt = Date.now(); // 计时从第一次接通算起，重连不清零
     setPhase("live");
     heartbeat = setInterval(() => {
       if (Date.now() - lastHeard > DEAD_MS) drop();
-      else send({ ping: Date.now() });
+      else send(ping(Date.now()));
     }, PING_MS);
   };
   sock.onmessage = (e) => {
@@ -484,7 +486,7 @@ async function start() {
 
 function hangup() {
   wanted = false;
-  send({ hangup: true }); // 不然服务端当成断线，要等宽限期过了才告诉 agent 挂断了
+  send(HANGUP);
   clearTimeout(retry);
   drop();
   closeMedia();
@@ -498,7 +500,7 @@ ui.answer.addEventListener("click", () => wanted || start());
 
 ui.mute.addEventListener("click", () => {
   muted = !muted;
-  send({ gate: muted ? "muted" : "open" });
+  send(gate(muted));
   render();
 });
 

@@ -1,9 +1,16 @@
-// 编解码和 protocol/protobuf_vectors.json 对得上：那份字节由 test_protobuf.py 对照 Pipecat，protobuf.test.mjs 对照通话页。
+// 编解码和 protocol/protobuf_vectors.json、控制消息和 protocol/control.json 对得上：
+// 同一份约定，服务端由 server/tests 对照（字节对照 Pipecat），通话页由 web/tests 对照。
 import Foundation
 import Testing
 @testable import Walkie
 
 final class Token {}
+
+/// 测试 bundle 里的约定文件（project.yml 从 protocol/ 拷进来）。
+private func fixture<T: Decodable>(_ name: String) -> T {
+    let url = Bundle(for: Token.self).url(forResource: name, withExtension: "json")!
+    return try! JSONDecoder().decode(T.self, from: Data(contentsOf: url))
+}
 
 struct Vectors: Decodable {
     struct Audio: Decodable {
@@ -29,10 +36,26 @@ struct Vectors: Decodable {
     let upstream: Upstream
     let downstream: Downstream
 
-    static let shared: Vectors = {
-        let url = Bundle(for: Token.self).url(forResource: "protobuf_vectors", withExtension: "json")!
-        return try! JSONDecoder().decode(Vectors.self, from: Data(contentsOf: url))
-    }()
+    static let shared: Vectors = fixture("protobuf_vectors")
+}
+
+struct Control: Decodable {
+    struct Reads: Decodable {
+        let pong: Int64?
+        let recording: Bool?
+        let heard: String?
+        let say: String?
+    }
+
+    struct Down: Decodable {
+        let json: String
+        let reads: Reads
+    }
+
+    let upstream: [String: String]
+    let downstream: [Down]
+
+    static let shared: Control = fixture("control")
 }
 
 private func bytes(_ hex: String) -> Data {
@@ -69,10 +92,14 @@ struct ProtobufTests {
         #expect(hex(Outgoing.gate(muted: true).frame) == v.upstream.message.hex)
     }
 
-    @Test func 上行_控制消息和页面发的一样() throws {
-        #expect(String(decoding: Outgoing.gate(muted: false).json, as: UTF8.self) == #"{"gate":"open"}"#)
-        #expect(String(decoding: Outgoing.hangup.json, as: UTF8.self) == #"{"hangup":true}"#)
-        #expect(String(decoding: Outgoing.ping(1_765_432_100_000).json, as: UTF8.self) == #"{"ping":1765432100000}"#)
+    @Test func 上行_控制消息和约定一字不差() throws {
+        let up = Control.shared.upstream
+        let text = { (o: Outgoing) in String(decoding: o.json, as: UTF8.self) }
+        let ms = try JSONDecoder().decode([String: Int64].self, from: Data(up["ping"]!.utf8))["ping"]!
+        #expect(text(.ping(ms)) == up["ping"])
+        #expect(text(.gate(muted: true)) == up["muted"])
+        #expect(text(.gate(muted: false)) == up["open"])
+        #expect(text(.hangup) == up["hangup"])
     }
 
     @Test func 下行_音频_跳过id和name() throws {
@@ -106,13 +133,12 @@ struct ProtobufTests {
         #expect(throws: ProtobufError.self) { try Protobuf.decode(Data([0x12, 0xFF])) }
     }
 
-    @Test func 服务端的控制消息() {
-        let msg = { (s: String) in Incoming(json: Data(s.utf8)) }
-        #expect(msg(#"{"heard":"你好"}"#) == Incoming(heard: "你好"))
-        #expect(msg(#"{"say":"在的"}"#) == Incoming(say: "在的"))
-        #expect(msg(#"{"recording":true}"#) == Incoming(recording: true))
-        #expect(msg(#"{"recording":1}"#) == Incoming()) // 只认 true
-        #expect(msg(#"{"pong":true}"#) == Incoming())
-        #expect(msg("[]") == nil)
+    @Test func 下行_控制消息认出的和约定一致() {
+        for d in Control.shared.downstream {
+            let r = d.reads
+            let want = Incoming(pong: r.pong, recording: r.recording ?? false, heard: r.heard, say: r.say)
+            #expect(Incoming(json: Data(d.json.utf8)) == want, "\(d.json)")
+        }
+        #expect(Incoming(json: Data("[]".utf8)) == nil)
     }
 }

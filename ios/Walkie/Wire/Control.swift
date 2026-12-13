@@ -1,4 +1,4 @@
-// 控制消息：MessageFrame 里的一个 JSON 对象，和通话页发的、收的一样。
+// 控制消息：MessageFrame 里的一个 JSON 对象，和通话页发的、收的一样（约定在 protocol/control.json）。
 import Foundation
 
 /// App → 服务端。

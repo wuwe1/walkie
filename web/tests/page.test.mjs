@@ -6,7 +6,7 @@ import { test } from "node:test";
 
 const WEB = new URL("../", import.meta.url);
 const html = readFileSync(new URL("index.html", WEB), "utf8");
-const ours = ["index.html", "call.js", "lever.js", "protobuf.js", "capture-worklet.js"];
+const ours = ["index.html", "call.js", "control.js", "lever.js", "protobuf.js", "capture-worklet.js"];
 
 test("没有渐变", () => {
   for (const { name } of readdirSync(WEB, { withFileTypes: true }).filter((f) => f.isFile())) {

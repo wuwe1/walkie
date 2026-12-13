@@ -1,0 +1,17 @@
+{
+  "_comment": "控制消息：MessageFrame（帧见 protobuf_vectors.json）里的一个 JSON 对象。upstream 是客户端（通话页、App）发的，文字要一字不差；downstream 是服务端发的，reads 是客户端从中认出的东西，类型不对的值不认。server/tests 对照服务端，web/tests 对照通话页，ios/WalkieTests 对照 App。",
+  "upstream": {
+    "ping": "{\"ping\":1765432100000}",
+    "muted": "{\"gate\":\"muted\"}",
+    "open": "{\"gate\":\"open\"}",
+    "hangup": "{\"hangup\":true}"
+  },
+  "downstream": [
+    { "json": "{\"pong\":1765432100000}", "reads": { "pong": 1765432100000 } },
+    { "json": "{\"heard\":\"你好\"}", "reads": { "heard": "你好" } },
+    { "json": "{\"say\":\"在的\"}", "reads": { "say": "在的" } },
+    { "json": "{\"recording\":true}", "reads": { "recording": true } },
+    { "json": "{\"recording\":1}", "reads": {} },
+    { "json": "{\"pong\":true}", "reads": {} }
+  ]
+}

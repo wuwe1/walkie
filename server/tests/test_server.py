@@ -22,6 +22,8 @@ from walkie.front import FILLER, GREETING, Front
 from walkie.turns import Recorder
 
 GRACE = 0.5
+# 客户端（通话页、App）和服务端之间的控制消息，三边的测试对照同一份
+CONTROL = json.loads((ROOT / "protocol" / "control.json").read_text())
 
 
 class FakeTTS(TTSService):
@@ -115,11 +117,12 @@ async def recv_message(ws, timeout: float = 3, skip=("say",)) -> dict:
     raise AssertionError("连接关了，没等到消息")
 
 
-def message(obj: dict) -> bytes:
+def message(obj: dict | str) -> bytes:
+    """页面发的 MessageFrame；给字符串就原样发这段 JSON。"""
     from pipecat.frames.protobufs import frames_pb2 as pb
 
     f = pb.Frame()
-    f.message.data = json.dumps(obj)
+    f.message.data = obj if isinstance(obj, str) else json.dumps(obj)
     return f.SerializeToString()
 
 
@@ -160,6 +163,36 @@ def test_ping_pong_and_mute():
                 await ws.send_bytes(message({"ping": 43}))
                 assert await recv_message(ws) == {"pong": 43}  # 消息按顺序处理，这时静音已经生效
                 assert (await server.status())["call"]["muted"] is True
+
+    asyncio.run(go())
+
+
+def test_control_messages_follow_the_protocol():
+    """protocol/control.json：客户端发的每一条都认，服务端发的和约定的一样。"""
+    up = CONTROL["upstream"]
+    down = {k: json.loads(d["json"]) for d in CONTROL["downstream"] for k in d["reads"]}
+
+    async def go():
+        with tempfile.TemporaryDirectory() as d:
+            async with running(recorder=Recorder(Path(d) / "recordings")) as (http, base, local):
+                async with http.ws_connect(base.replace("http", "ws") + "/ws") as ws:
+                    await take(local)
+                    assert await recv_message(ws) == down["recording"]
+                    await ws.send_bytes(message(up["ping"]))
+                    assert await recv_message(ws) == down["pong"]  # 约定里 ping、pong 是同一个时间戳
+                    for gate, muted in (("muted", True), ("open", False)):
+                        await ws.send_bytes(message(up[gate]))
+                        await ws.send_bytes(message(up["ping"]))
+                        await recv_message(ws)  # 消息按顺序处理，这时 gate 已经生效
+                        assert server.call.muted is muted
+                    await hear(down["heard"]["heard"])
+                    assert await recv_message(ws) == down["heard"]
+                    async with local.post("http://walkie/reply", data=down["say"]["say"].encode()) as r:
+                        assert r.status == 200
+                    while (await recv_message(ws, skip=("recording", "heard", "pong"))) != down["say"]:
+                        pass  # 先是问候、垫话
+                    await ws.send_bytes(message(up["hangup"]))
+                    await take_until(local, lambda e: e.get("call", {}).get("state") == "ended", GRACE / 2)
 
     asyncio.run(go())
 

@@ -41,8 +41,10 @@ targets:
     platform: iOS
     sources:
       - WalkieTests
-      # 和 Python、Node 测试同一份字节
+      # 和 Python、Node 测试同一份约定
       - path: ../protocol/protobuf_vectors.json
+        buildPhase: resources
+      - path: ../protocol/control.json
         buildPhase: resources
     dependencies:
       - target: Walkie
