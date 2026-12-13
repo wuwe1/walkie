@@ -3,6 +3,7 @@
 # target：转的该发给谁，t-1 这样的是已有任务（tasks 按顺序编号），new 是开新任务。
 # tasks：state 用 walkie task 的写法；minutes 是开始了多久；say 是最后一句状态文字。
 # history：这通电话之前说过的，[谁, 话]。
+# session = false：电脑那边没有会话在接（没人挂着 walkie next）；不写就是有。
 
 [[scenario]]
 kind = "闲聊"
@@ -174,3 +175,31 @@ say = "嗯。"
 expect = "答"
 silent = true
 history = [["助手", "我先把配置文件备份一下，再开始改。"]]
+
+[[scenario]]
+kind = "没人接"
+say = "帮我看一下项目里还有几个测试没过。"
+expect = "转"
+target = "new"
+session = false
+
+[[scenario]]
+kind = "没人接"
+say = "把桌面上的截图都挪到一个文件夹里。"
+expect = "转"
+target = "new"
+session = false
+
+[[scenario]]
+kind = "没人接"
+say = "顺便跟它说，部署之前先跑一下数据库迁移。"
+expect = "转"
+target = "t-1"
+session = false
+tasks = [{ title = "部署预发", state = "working", minutes = 3 }]
+
+[[scenario]]
+kind = "没人接"
+say = "喂，听得到吗？"
+expect = "答"
+session = false

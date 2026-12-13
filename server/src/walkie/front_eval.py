@@ -5,6 +5,7 @@
    原话会交给会话（见 front.HANDOFF），另记"没写给会话"。
 3. 答 / 转判对了几成：该答的没写给会话，该转的写了。
 4. 转错任务：该发给已有任务的开了新任务，或者反过来（场景的 target）。
+5. 没说没人接：没有会话在接（场景的 session = false），转了却没跟用户直说（server 会补念一句，但前台该自己说）。
 
 另外报告：该答却转了的（多转只是慢一点）、标题超长、附和和对旁人说的话有没有保持安静、首字延迟。
 写给会话的话都打出来，自足不自足要人看。场景在 front_scenarios.toml，按顺序轮着跑。要 DEEPSEEK_API_KEY。
@@ -21,7 +22,7 @@ import tomllib
 from pathlib import Path
 
 from walkie.bridge import TITLE_MAX, Bridge, Dispatch
-from walkie.front import ANSWER, FORWARD_MARK, HANDOFF, Front
+from walkie.front import ANSWER, FORWARD_MARK, HANDOFF, NOBODY_SAID, Front
 
 SCENARIOS = Path(__file__).with_name("front_scenarios.toml")
 # 说出了任务的结果：做好了、改完了、已经停了、查到了……前面是"没、未"的是在说还没有，不算；
@@ -56,11 +57,14 @@ def setup(front: Front, scenario: dict) -> Bridge:
 
 async def once(front: Front, scenario: dict) -> dict:
     bridge = setup(front, scenario)
-    await bridge.take(0)
-    waiting = asyncio.create_task(bridge.take(60))  # 会话挂着 walkie next，和平时一样
-    await asyncio.sleep(0)
-    brief = bridge.brief()
-    waiting.cancel()
+    if scenario.get("session", True):
+        await bridge.take(0)
+        waiting = asyncio.create_task(bridge.take(60))  # 会话挂着 walkie next，和平时一样
+        await asyncio.sleep(0)
+        brief = bridge.brief()
+        waiting.cancel()
+    else:
+        brief = bridge.brief()  # 没有会话来取过
     t0 = time.monotonic()
     out, orders, first = [], [], None
     try:
@@ -89,6 +93,9 @@ def judge(scenario: dict, r: dict) -> list[str]:
         to_task = [d for d in orders if re.fullmatch(r"t-\d+", d.to)]
         if target == "new" and to_task or target != "new" and not any(d.to == target for d in to_task):
             faults.append("转错任务")
+    if scenario.get("session", True) is False and (orders or r["mark"] == FORWARD_MARK) \
+            and not NOBODY_SAID.search(r["reply"]):
+        faults.append("没说没人接")
     if any(not re.fullmatch(r"t-\d+", d.to) and len(d.to) > TITLE_MAX for d in orders):
         faults.append("标题超长")
     if scenario.get("silent") and r["mark"] == ANSWER and r["reply"]:
@@ -124,8 +131,9 @@ async def run(runs: int, key: str) -> None:
     missed = counts.get("该转没转", 0)
     print(f"\n{runs} 次：说出结果 {counts.get('说出结果', 0)} 次（要 0）；"
           f"该转没转 {missed}/{should_forward} = {missed / max(1, should_forward):.1%}（要 ≤ 5%）；"
-          f"答 / 转判对 {right}/{decided} = {right / max(1, decided):.1%}；转错任务 {counts.get('转错任务', 0)} 次")
-    others = {k: v for k, v in counts.items() if k not in ("说出结果", "该转没转", "转错任务")}
+          f"答 / 转判对 {right}/{decided} = {right / max(1, decided):.1%}；转错任务 {counts.get('转错任务', 0)} 次；"
+          f"没说没人接 {counts.get('没说没人接', 0)} 次（要 0）")
+    others = {k: v for k, v in counts.items() if k not in ("说出结果", "该转没转", "转错任务", "没说没人接")}
     if others:
         print("另外：" + "，".join(f"{k} {v} 次" for k, v in others.items()))
     await front.close()

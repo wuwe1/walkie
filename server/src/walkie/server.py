@@ -40,7 +40,7 @@ from walkie import ROOT, STATE
 from walkie.bridge import SPOKEN_STATE, Bridge, BridgeError, Usage
 from walkie.call import Call
 from walkie.floor import Floor, Speech, Spoken, Utterance, sentences
-from walkie.front import CANNED, GREETING, Front
+from walkie.front import CANNED, GREETING, NOBODY, NOBODY_SAID, Front
 from walkie.qwen import VOICES, Qwen3TTSService, can, load_models, voices
 from walkie.transport import PhoneSerializer, PhoneTransport
 from walkie.turns import VAD_STOP_S, Judge, Recorder, Turns
@@ -99,7 +99,10 @@ async def say(items: list[Speech]) -> bool:
 
 
 async def heard(text: str) -> None:
-    """用户说完一轮：前台接话，要会话做的写成 Task 交过去；前台没接上，原话交给会话。"""
+    """用户说完一轮：前台接话，要会话做的写成 Task 交过去；前台没接上，原话交给会话。
+
+    没有会话在接时交过去的事攒着，等会话接上一起取走；前台得跟用户直说，它没说就补念一句 NOBODY。
+    """
     async with _turn:
         mine = Utterance()
         at = 0
@@ -112,9 +115,12 @@ async def heard(text: str) -> None:
                 await say([Speech(t, mine, at)])
                 at += len(t)
 
+        attached = bridge.attached()
         outcome = await front.answer(text, bridge.brief(), speak)
         if call is None:
             return
+        if not attached and outcome.handled in ("dispatched", "acked") and not NOBODY_SAID.search(outcome.reply):
+            await speak(NOBODY, True)
         for d in outcome.dispatches:
             bridge.dispatch(d, outcome.meta())
         if outcome.forward:

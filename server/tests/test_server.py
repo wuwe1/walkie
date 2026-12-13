@@ -18,7 +18,7 @@ from fake_deepseek import deepseek
 from walkie import ROOT, server
 from walkie.bridge import Bridge
 from walkie.floor import BargeIn
-from walkie.front import FILLER, GREETING, Front
+from walkie.front import FILLER, GREETING, NOBODY, Front
 from walkie.turns import Recorder
 
 GRACE = 0.5
@@ -288,6 +288,49 @@ def test_the_front_hands_the_session_tasks_not_the_raw_turns():
                 assert await take(local, 0.3) == []  # 原话一句也没交过去
                 await asyncio.sleep(0.3)
                 assert [s for s in FakeTTS.said if s != GREETING] == ["你好，我在。", "好，我让它看看。"]
+
+    asyncio.run(go())
+
+
+def test_with_nobody_attached_the_user_is_told_and_the_task_waits_for_the_session():
+    """#17：没有会话来取过。前台说"我让它去查"，server 补一句没人接；前台自己说了就不补。Task 照开，会话接上时一起取走。"""
+    replies = ["转好，我让它去查。\n【查天气】用户想知道明天上海会不会下雨。",
+               "转电脑那边现在没人接，我先记下，接上了就办。\n【看 CI】用户想知道 CI 为什么挂了。"]
+
+    async def go():
+        async with deepseek(replies) as url, running(Front(url=url, key="k")) as (http, base, local):
+            async with http.ws_connect(base.replace("http", "ws") + "/ws"):
+                while server.call is None:  # 不用 take 等接通：那就算会话来过了
+                    await asyncio.sleep(0.01)
+                assert (await server.status())["agent"]["attached"] is False
+                await hear("明天上海下雨吗")
+                await hear("再帮我看看 CI")
+                async with asyncio.timeout(3):  # 两轮都念完
+                    while len([s for s in FakeTTS.said if s != GREETING]) < 3:
+                        await asyncio.sleep(0.05)
+                await asyncio.sleep(0.2)
+                assert [s for s in FakeTTS.said if s != GREETING] == [
+                    "好，我让它去查。", NOBODY, "电脑那边现在没人接，我先记下，接上了就办。"]
+                got = await take(local)  # 会话接上：攒下的一起取走
+                assert [e["call"]["state"] for e in got if "call" in e] == ["connected"]
+                assert [e["task"]["metadata"]["walkie/title"] for e in got if "task" in e] == ["查天气", "看 CI"]
+                assert (await server.status())["agent"]["attached"] is True
+
+    asyncio.run(go())
+
+
+def test_with_a_session_attached_nothing_extra_is_said():
+    async def go():
+        async with deepseek(["转好，我让它去查。\n【查天气】用户想知道明天上海会不会下雨。"]) as url, \
+                running(Front(url=url, key="k")) as (http, base, local):
+            async with http.ws_connect(base.replace("http", "ws") + "/ws"):
+                await take(local)
+                waiting = asyncio.create_task(take(local, 3))
+                await asyncio.sleep(0.1)
+                await hear("明天上海下雨吗")
+                assert [e["task"]["metadata"]["walkie/title"] for e in await waiting if "task" in e] == ["查天气"]
+                await asyncio.sleep(0.3)
+                assert NOBODY not in FakeTTS.said
 
     asyncio.run(go())
 

@@ -67,6 +67,12 @@ TERMINAL = {COMPLETED, FAILED, CANCELED}
 # 给前台看的状态名
 SPOKEN_STATE = {WORKING: "进行中", INPUT_REQUIRED: "在等用户回答", COMPLETED: "已完成", FAILED: "失败了", CANCELED: "已取消"}
 TITLE_MAX = 16  # 字；前台报进度时念它
+# 有没有会话在接（attached）：有 next 挂着就是有。next 刚走也算，分两种：
+# - 取走了消息：会话在做事，做完才再挂上 next（walkie next 的用法），BUSY_S 内还算接着；
+# - 没取到（超时、那头断了）：会话该马上再挂上，channel 出错后隔 2s 重试，Claude Code 里再挂要一轮模型，
+#   给 REPOLL_S；过了还没来就是没人接。
+BUSY_S = 600
+REPOLL_S = 30
 
 
 def now_iso() -> str:
@@ -123,6 +129,7 @@ class Bridge:
         self._takers = 0  # 每来一个 next 加一；只有最新的那个能取走消息
         self._waiting = 0
         self._left_at: float | None = None  # 上一个 next 什么时候走的
+        self._left_with = False  # 它走的时候取走了消息没有
         self._task_ids = itertools.count(1)
         self._calls = itertools.count(1)
 
@@ -222,8 +229,16 @@ class Bridge:
 
     # 给前台看的
 
+    def attached(self) -> bool:
+        """现在有没有会话在接：有 next 挂着，或者刚走（见 BUSY_S、REPOLL_S）。"""
+        if self._waiting:
+            return True
+        if self._left_at is None:
+            return False
+        return time.monotonic() - self._left_at < (BUSY_S if self._left_with else REPOLL_S)
+
     def brief(self) -> str:
-        """Task 列表和会话在不在，给前台回答进度用。"""
+        """Task 列表和会话在不在，给前台回答进度、决定怎么应答用。"""
         now = time.monotonic()
         lines = []
         for t in self.tasks.values():
@@ -232,11 +247,14 @@ class Bridge:
                 line += f"；最后一句：{t.message['parts'][0]['text']}"
             lines.append(line)
         if self._waiting:
-            agent = "正在等消息"
-        elif self._left_at is not None:
-            agent = f"{_ago(now - self._left_at)}前取走了消息，可能在忙"
+            agent = "接着，正在等消息"
+        elif self.attached():
+            agent = f"接着，{_ago(now - self._left_at)}前取走了消息，在忙"
         else:
-            agent = "还没连上"
+            # 只在没人接时才给前台这条规矩：写进 PROMPT 会让有人接时的转交变差（front-eval 量过）
+            agent = ("没人接。电脑那边现在没有会话，交过去的事要等它接上才收得到。该转的照样转、照样写【】给它的话，"
+                     "只是应答换成\"电脑那边现在没人接，我先记下，接上了就办。\"（可以超过十个字），"
+                     "不说\"我跟它说\"\"我让它去查\"")
         return "任务：\n" + ("\n".join(lines) or "（没有）") + f"\n助手：{agent}"
 
     # 会话来取
@@ -260,6 +278,7 @@ class Bridge:
         deadline = loop.time() + timeout
         self._waiting += 1
         self._changed.set()
+        got: list[dict] = []
         try:
             while True:
                 if mine != self._takers:
@@ -268,7 +287,7 @@ class Bridge:
                     return []
                 if self._outbox:
                     got, self._outbox = self._outbox, []
-                    return got
+                    return got  # 没人接时攒下的也在这里一起交出去
                 left = deadline - loop.time()
                 if left <= 0:
                     return []
@@ -279,12 +298,13 @@ class Bridge:
                     pass
         finally:
             self._waiting -= 1
-            self._left_at = time.monotonic()
+            self._left_at, self._left_with = time.monotonic(), bool(got)
 
     def status(self) -> dict:
         return {
             "tasks": [t.a2a() for t in self.tasks.values()],
-            "agent": {"session": self.session, "waiting": self._waiting > 0, "pending": len(self._outbox)},
+            "agent": {"session": self.session, "attached": self.attached(), "waiting": self._waiting > 0,
+                      "pending": len(self._outbox)},
         }
 
 

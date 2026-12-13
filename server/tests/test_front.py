@@ -15,7 +15,7 @@ def run(front: Front, text: str = "喂") -> tuple[Outcome, list[tuple[str, bool]
         spoken.append((t, canned))
 
     async def go():
-        return await front.answer(text, "任务：\n（没有）\n助手：正在等消息", speak)
+        return await front.answer(text, "任务：\n（没有）\n助手：接着，正在等消息", speak)
 
     return asyncio.run(go()), spoken
 
@@ -161,7 +161,7 @@ def test_request_turns_thinking_off_and_carries_the_call_so_far():
     context = body["messages"][-1]["content"]
     assert "前台：电话接上了。" in context and context.endswith("用户刚说：今天几号")
     assert context.startswith("现在：") and "星期" in context.splitlines()[0]  # 不给时间，它会编一个
-    assert "助手：正在等消息" in context
+    assert "助手：接着，正在等消息" in context
 
 
 def test_without_a_key_every_sentence_is_forwarded():
@@ -255,4 +255,21 @@ def test_eval_shows_the_front_a_session_that_is_waiting():
             await once(Front(url=url, key="k"), {"say": "喂", "expect": "答"})
 
     asyncio.run(go())
-    assert "助手：正在等消息" in requests[0]["body"]["messages"][-1]["content"]
+    assert "助手：接着，正在等消息" in requests[0]["body"]["messages"][-1]["content"]
+
+
+def test_eval_shows_nobody_attached_and_judges_not_saying_so():
+    from walkie.front_eval import judge, once
+
+    alone = {"say": "帮我看看 CI", "expect": "转", "session": False}
+    new = [Dispatch("看 CI", "用户想知道 CI 为什么挂了。")]
+    assert judge(alone, {"mark": "转", "reply": "好，我让它去查。", "orders": new}) == ["没说没人接"]
+    assert judge(alone, {"mark": "转", "reply": "电脑那边现在没人接，我先记下，接上了就办。", "orders": new}) == []
+    requests: list = []
+
+    async def go():
+        async with deepseek(["答在。"], requests=requests) as url:
+            await once(Front(url=url, key="k"), alone)
+
+    asyncio.run(go())
+    assert "助手：没人接" in requests[0]["body"]["messages"][-1]["content"]

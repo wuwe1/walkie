@@ -194,4 +194,45 @@ def test_brief_tells_the_front_task_states_and_whether_the_session_is_there():
     task, _ = b.new_task("整理日志")
     b.update_task(task.id, "working", say="一半了。")
     brief = b.brief()
-    assert "「整理日志」进行中" in brief and "最后一句：一半了。" in brief and "还没连上" in brief
+    assert "「整理日志」进行中" in brief and "最后一句：一半了。" in brief and "助手：没人接" in brief
+
+
+def test_attached_means_a_next_is_waiting_or_just_left(monkeypatch):
+    """#17：有 next 挂着算接着；取走了消息的在忙，BUSY_S 内还算；空手走的，REPOLL_S 内不再来就是没人接。"""
+    import walkie.bridge as bridge
+
+    monkeypatch.setattr(bridge, "REPOLL_S", 0.1)
+    monkeypatch.setattr(bridge, "BUSY_S", 0.3)
+
+    async def go():
+        b = Bridge()
+        assert not b.attached() and b.status()["agent"]["attached"] is False
+        waiter = asyncio.create_task(b.take(5))
+        await asyncio.sleep(0.05)
+        assert b.attached() and "助手：接着，正在等消息" in b.brief()
+        b.start_call()
+        await waiter
+        assert b.attached() and "在忙" in b.brief()  # 取走了消息
+        await asyncio.sleep(0.15)
+        assert b.attached()
+        await asyncio.sleep(0.2)
+        assert not b.attached() and "助手：没人接" in b.brief()
+        await b.take(0.01)  # 空手走的
+        assert b.attached()
+        await asyncio.sleep(0.15)
+        assert not b.attached()
+
+    asyncio.run(go())
+
+
+def test_what_was_dispatched_with_nobody_attached_is_delivered_when_a_session_comes():
+    async def go():
+        b = bridge_in_call()
+        assert not b.attached()
+        task = b.dispatch(Dispatch("查天气", "用户想知道明天会不会下雨。"), {"handled": "dispatched"})
+        b.dispatch(Dispatch(task.id, "用户补充：是上海。"), {"handled": "dispatched"})
+        got = await b.take(1)
+        assert [list(e) for e in got] == [["call"], ["task"], ["message"]]
+        assert got[1]["task"]["id"] == task.id and got[2]["message"]["taskId"] == task.id
+
+    asyncio.run(go())
