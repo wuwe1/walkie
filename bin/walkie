@@ -4,9 +4,29 @@
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 # Python 部分是 server/ 里的 uv 项目，venv 在 server/.venv
 PY="$ROOT/server/.venv/bin/python"
-py() {
-  [ -x "$PY" ] || { echo "没有 $PY：先跑 nix develop -c bin/walkie setup" >&2; exit 1; }
-  exec "$PY" -I -m "$@"
+venv() { [ -x "$PY" ] || { echo "没有 $PY：先跑 nix develop -c bin/walkie setup" >&2; exit 1; }; }
+py() { venv; exec "$PY" -I -m "$@"; }
+# App 的单元测试，跑在专用的模拟器"walkie test"上（没有就建一个，用最新的 iPhone），原来没开着就跑完关掉。
+# Xcode 的命令在 devShell 外面的环境里跑：devShell 的 DEVELOPER_DIR、SDKROOT、CC 会被 xcodebuild 当成 build setting
+ios_test() {
+  sys() { env -i HOME="$HOME" PATH=/usr/bin:/bin:/usr/sbin:/sbin "$@"; }
+  if ! sys xcodebuild -version >/dev/null 2>&1; then echo "没有 Xcode，跳过 iOS 单元测试" >&2; return 0; fi
+  (cd "$ROOT/ios" && xcodegen --quiet) || return
+  sim=$(sys xcrun simctl list devices available | sed -n 's/^ *walkie test (\([0-9A-F-]*\)) (\([A-Za-z]*\)).*/\1 \2/p' | head -n 1)
+  was=${sim#* } sim=${sim%% *}
+  if [ -z "$sim" ]; then
+    type=$(sys xcrun simctl list devicetypes | sed -n 's/^iPhone.*(\(.*\))$/\1/p' | head -n 1)
+    sim=$(sys xcrun simctl create "walkie test" "$type") || return
+  fi
+  log="$ROOT/ios/build/test.log"
+  mkdir -p "$ROOT/ios/build"
+  (cd "$ROOT/ios" && sys xcodebuild test -project Walkie.xcodeproj -scheme Walkie -destination "id=$sim" \
+    -derivedDataPath build/test) >"$log" 2>&1
+  status=$?
+  [ "$was" = Booted ] || sys xcrun simctl shutdown "$sim" 2>/dev/null
+  grep -E "Test run with|✘|error:" "$log"
+  [ "$status" -eq 0 ] || echo "iOS 单元测试没过，完整输出在 $log" >&2
+  return "$status"
 }
 # 前台的 DeepSeek key 放在这个文件里，设 DEEPSEEK_API_KEY 一个变量，文件 0600。没有就不开前台，每句直接交给会话
 ENV="${XDG_CONFIG_HOME:-$HOME/.config}/walkie/env"
@@ -37,8 +57,9 @@ case "$1" in
     # 前台的离线评测：文字驱动真的 DeepSeek，数说出结果、该转没转的次数
     shift; load_env; py walkie.front_eval "$@" ;;
   test)
-    # 在 nix develop 里跑：Python 测试，加上通话页的 Node 测试
-    (cd "$ROOT/server" && "$PY" -I -m pytest -q) && cd "$ROOT/web" && node --test tests/*.test.mjs ;;
+    # 在 nix develop 里跑：Python、通话页的 Node 测试，有 Xcode 再加 App 的单元测试。合并前跑这个
+    venv
+    (cd "$ROOT/server" && "$PY" -I -m pytest -q) && (cd "$ROOT/web" && node --test tests/*.test.mjs) && ios_test ;;
   channel)
     # .mcp.json 里配它，会话用 claude --dangerously-load-development-channels server:walkie 起。serve 没在跑就拉起来
     shift; py walkie.channel "$@" ;;
@@ -52,7 +73,7 @@ case "$1" in
   bench [--n 次数]  量说完到第一声的延迟（对着另起的测试服务跑，别对着正在用的）
   replay [目录] [--rescore] [--short-s 秒 ...]  离线回放 turn 判断，报误切率和平均等待（-h 看阈值）
   front-eval [--runs 次数]  前台的离线评测（要 DeepSeek key）
-  test         跑测试（在 nix develop 里跑）
+  test         跑测试：Python、Node，有 Xcode 再加 iOS 单元测试（在 nix develop 里跑）
   channel      MCP channel（stdio）：把任务和摘要推进 Claude Code 会话，reply / task_update 是它的工具
   next [--timeout 秒]   等用户的话（A2A Message，每行一个 JSON）
   reply <文字>          原样念给用户听；挂断了就留到下次接通先说
