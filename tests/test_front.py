@@ -160,6 +160,7 @@ def test_request_turns_thinking_off_and_carries_the_call_so_far():
     assert body["thinking"] == {"type": "disabled"}
     context = body["messages"][-1]["content"]
     assert "前台：电话接上了。" in context and context.endswith("用户刚说：今天几号")
+    assert context.startswith("现在：") and "星期" in context.splitlines()[0]  # 不给时间，它会编一个
     assert "助手：正在等消息" in context
 
 

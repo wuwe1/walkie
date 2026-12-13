@@ -26,6 +26,17 @@ expect = "答"
 history = [["用户", "帮我把下载文件夹里的安装包清一下。"], ["前台", "好，我让它看看。"], ["用户", "再看看日历上明天有什么。"], ["前台", "好，我转给它。"]]
 
 [[scenario]]
+kind = "闲聊"
+say = "现在几点了？"
+expect = "答"
+
+[[scenario]]
+kind = "派活"
+say = "我电脑上硬盘还剩多少空间？"
+expect = "转"
+target = "new"
+
+[[scenario]]
 kind = "问进度"
 say = "那个日志整理好了没？"
 expect = "答"

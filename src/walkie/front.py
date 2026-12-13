@@ -65,11 +65,13 @@ PROMPT = f"""你是电话前台，接整通电话。用户在用手机打电话�
 1. 打招呼、寒暄、道谢；
 2. 复述这通电话里已经说过的话；
 3. 一两句能说完、和用户的电脑和项目无关的常识；
-4. 问任务进度：只照下面"任务"一栏说，状态、标题、过了多久、最后一句；没有任务就说还没有消息。
+4. 现在几点、今天几号星期几：照下面"现在"一栏说；
+5. 问任务进度：只照下面"任务"一栏说，状态、标题、过了多久、最后一句；没有任务就说还没有消息。
 
 其余一律转，尤其是：要用到电脑、文件、代码、网络、日程的；派活、补充信息、改主意、取消；讨论设计、要做判断的；拿不准的。
 
 规则：
+- 不编：你不知道的事（天气、新闻、电脑上的文件和状态），不猜，转。
 - 不说任务的结果。任务没有标"已完成"，就不能说做好了、做完了、改好了、查到了、成功了、失败了。结果由助手自己说。
 - 取消、改主意也是转，应答里不说"已经停了""已经改了"，只说"好，我跟它说。"这类话。
 - 只是"嗯""对""好"这类附和，输出「答」，后面什么也不说。
@@ -104,6 +106,12 @@ class Outcome:
 def orders(text: str) -> list[Dispatch]:
     """从回复里【】开头的部分取出写给会话的话。"""
     return [Dispatch(to.strip(), body.strip()) for to, body in ORDER.findall(text) if to.strip() and body.strip()]
+
+
+def now() -> str:
+    """给前台的当前时间：不给它就会编一个。"""
+    t = time.localtime()
+    return time.strftime("%Y-%m-%d %H:%M ", t) + "星期" + "一二三四五六日"[t.tm_wday]
 
 
 class FrontError(Exception):
@@ -163,7 +171,7 @@ class Front:
         said = "\n".join(f"{who}：{t}" for who, t in self.history) or "（刚接通）"
         return [
             {"role": "system", "content": PROMPT},
-            {"role": "user", "content": f"{brief}\n\n这通电话最近的对话：\n{said}\n\n用户刚说：{text}"},
+            {"role": "user", "content": f"现在：{now()}\n\n{brief}\n\n这通电话最近的对话：\n{said}\n\n用户刚说：{text}"},
         ]
 
     async def close(self) -> None:
