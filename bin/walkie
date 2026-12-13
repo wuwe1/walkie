@@ -1,5 +1,6 @@
 #!/bin/sh
-# 统一入口。serve 起通话服务；next / reply / task / status / voice 是电话那头的会话用的（walkie.cli）
+# 统一入口。serve 起通话服务；channel 是给 Claude Code 会话的 MCP channel（walkie.channel）；
+# next / reply / task / status / voice 是电话那头的会话用的（walkie.cli）
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 # 前台的 DeepSeek key 放在这个文件里，设 DEEPSEEK_API_KEY 一个变量，文件 0600。没有就不开前台，每句直接交给会话
 ENV="${XDG_CONFIG_HOME:-$HOME/.config}/walkie/env"
@@ -32,6 +33,9 @@ case "$1" in
   test)
     # 在 nix develop 里跑：Python 测试，加上通话页的 Node 测试
     cd "$ROOT" && "$ROOT/.venv/bin/python" -I -m pytest -q && node --test tests/*.test.mjs ;;
+  channel)
+    # .mcp.json 里配它，会话用 claude --dangerously-load-development-channels server:walkie 起。serve 没在跑就拉起来
+    shift; exec "$ROOT/.venv/bin/python" -I -m walkie.channel "$@" ;;
   next|reply|task|status|voice)
     exec "$ROOT/.venv/bin/python" -I -m walkie.cli "$@" ;;
   *) echo "用法: walkie <子命令>
@@ -43,6 +47,7 @@ case "$1" in
   replay [目录] [--rescore] [--short-s 秒 ...]  离线回放 turn 判断，报误切率和平均等待（-h 看阈值）
   front-eval [--runs 次数]  前台的离线评测（要 DeepSeek key）
   test         跑测试（在 nix develop 里跑）
+  channel      MCP channel（stdio）：把任务和摘要推进 Claude Code 会话，reply / task_update 是它的工具
   next [--timeout 秒]   等用户的话（A2A Message，每行一个 JSON）
   reply <文字>          原样念给用户听；挂断了就留到下次接通先说
   task new <标题> [--say 文字]、task <id> --state 状态 [--say 文字]   开任务、报状态
