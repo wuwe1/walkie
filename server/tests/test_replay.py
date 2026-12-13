@@ -1,4 +1,4 @@
-"""离线回放：回放集（tests/turns，各次停顿的分数由 walkie replay --rescore 算好存在 json 里）的误切率和
+"""离线回放：回放集（server/tests/turns，各次停顿的分数由 walkie replay --rescore 算好存在 json 里）的误切率和
 平均等待只许变好，附和全丢、不打断；再钉住误切和录音接轮的算法。"""
 
 from pathlib import Path

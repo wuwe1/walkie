@@ -3,7 +3,7 @@
 为什么不用 WebRTC：手机上的 tailscale 如果跑在别的 VPN 里，就不是系统网卡，Safari 的 ICE 候选只有
 那个 VPN 的 TUN 地址和代理出口，没有 tailnet 地址。所以音频也走网页那条 HTTPS：wss://<本机>.ts.net/ws。
 
-页面是自己写的（web/），/ 给页面，/ws 给 WebSocket。不用 Pipecat 的 prebuilt 网页和 runner：prebuilt
+页面是自己写的（仓库的 web/，不打进 Python 包），/ 给页面，/ws 给 WebSocket。不用 Pipecat 的 prebuilt 网页和 runner：prebuilt
 断线从不重连、播放没有 jitter buffer；runner 要 bot() 写在 __main__ 里，还要覆盖它的 /start。
 
 一轮话的路线：turn 判断（turns）等用户说完、整轮识别，交给前台（front）。前台自己答，或者写一段话开个 Task
@@ -36,7 +36,7 @@ from pipecat.services.settings import TTSSettings
 from pipecat.transports.websocket.fastapi import FastAPIWebsocketParams
 from pipecat.workers.runner import WorkerRunner
 
-from walkie import STATE
+from walkie import ROOT, STATE
 from walkie.bridge import SPOKEN_STATE, Bridge, BridgeError, Usage
 from walkie.call import Call
 from walkie.floor import Floor, Speech, Spoken, Utterance, sentences
@@ -45,7 +45,17 @@ from walkie.qwen import VOICES, Qwen3TTSService, can, load_models, voices
 from walkie.transport import PhoneSerializer, PhoneTransport
 from walkie.turns import VAD_STOP_S, Judge, Recorder, Turns
 
-WEB = Path(__file__).parent / "web"
+
+
+def page_dir(root: Path) -> Path:
+    """通话页在仓库的 web/ 里。找不到就别起来：起来了手机也只能打开一个 404。"""
+    web = root / "web"
+    if not (web / "index.html").is_file():
+        raise RuntimeError(f"找不到通话页 {web / 'index.html'}：walkie 要在整个仓库里跑，server/ 旁边要有 web/")
+    return web
+
+
+WEB = page_dir(ROOT)
 PORT = int(os.environ.get("WALKIE_PORT", "7860"))
 # 下行音频最多比手机的播放进度领先几秒（send-ahead，见 transport.SendAheadOutput）。
 # 按实测的 ping 轨迹模拟：0.5s 时 60 秒里没有断音，0.3s 时 8 秒的回复有 15% 会断一下
@@ -164,7 +174,14 @@ async def page():
     return FileResponse(WEB / "index.html")
 
 
-phone.mount("/web", StaticFiles(directory=WEB), name="web")
+class PageFiles(StaticFiles):
+    """只给 web/ 顶层的文件：web/tests/ 是通话页的 Node 测试，不给手机。"""
+
+    def lookup_path(self, path: str):
+        return ("", None) if os.sep in path else super().lookup_path(path)
+
+
+phone.mount("/web", PageFiles(directory=WEB), name="web")
 
 
 @phone.websocket("/ws")

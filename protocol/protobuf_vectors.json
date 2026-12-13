@@ -1,5 +1,5 @@
 {
-  "_comment": "通话页（src/walkie/web/protobuf.js）和 Pipecat ProtobufFrameSerializer 之间的约定。test_protobuf.py 对照 pipecat，protobuf.test.mjs 对照页面。downstream 是 pipecat 1.8.1 序列化出来的原样字节（带 id、name，页面要能跳过）；upstream 是页面编出来的字节。",
+  "_comment": "通话页（web/protobuf.js）和 Pipecat ProtobufFrameSerializer 之间的约定。test_protobuf.py 对照 pipecat，protobuf.test.mjs 对照页面。downstream 是 pipecat 1.8.1 序列化出来的原样字节（带 id、name，页面要能跳过）；upstream 是页面编出来的字节。",
   "fields": {
     "frameAudio": 2,
     "frameMessage": 4,

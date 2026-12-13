@@ -4,12 +4,12 @@ import assert from "node:assert/strict";
 import { readFileSync, readdirSync } from "node:fs";
 import { test } from "node:test";
 
-const WEB = new URL("../src/walkie/web/", import.meta.url);
+const WEB = new URL("../", import.meta.url);
 const html = readFileSync(new URL("index.html", WEB), "utf8");
 const ours = ["index.html", "call.js", "lever.js", "protobuf.js", "capture-worklet.js"];
 
 test("没有渐变", () => {
-  for (const name of readdirSync(WEB)) {
+  for (const { name } of readdirSync(WEB, { withFileTypes: true }).filter((f) => f.isFile())) {
     assert.doesNotMatch(readFileSync(new URL(name, WEB), "utf8"), /gradient\s*\(/i, name);
   }
 });

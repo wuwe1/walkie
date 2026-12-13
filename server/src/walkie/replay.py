@@ -1,4 +1,4 @@
-"""离线回放 turn 判断：读录音（walkie serve --record）或回放集（tests/turns），换一组阈值重新跑决策，
+"""离线回放 turn 判断：读录音（walkie serve --record）或回放集（server/tests/turns），换一组阈值重新跑决策，
 报误切率和平均等待。
 
 一条记录是一个 json 加同名的音频。json 的 pauses 是这一轮的每次停顿：at（说完在音频里第几秒）、silence

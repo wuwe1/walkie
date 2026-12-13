@@ -6,7 +6,7 @@
 
 会连 /ws、会从 agent 接口取事件：别对着正在用的服务跑，会把通话和事件抢走（正在通话时直接拒绝）。
 另起一个服务来测，voices 可以链到正在用的那份：
-  WALKIE_STATE=<另一个目录> WALKIE_PORT=7870 .venv/bin/python -I -m walkie.server
+  WALKIE_STATE=<另一个目录> WALKIE_PORT=7870 server/.venv/bin/python -I -m walkie.server
   WALKIE_STATE=<同一个目录> WALKIE_PORT=7870 bin/walkie bench
 不要用 bin/walkie serve 起测试服务：它会把 tailscale serve 改指到测试端口上。
 """

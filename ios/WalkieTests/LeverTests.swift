@@ -1,4 +1,4 @@
-// 挂断拨杆，和 tests/lever.test.mjs 同样的几条：点按不算，拖过 92% 再松手才算，其余一律弹回。
+// 挂断拨杆，和 web/tests/lever.test.mjs 同样的几条：点按不算，拖过 92% 再松手才算，其余一律弹回。
 import CoreGraphics
 import Testing
 @testable import Walkie

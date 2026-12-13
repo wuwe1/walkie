@@ -1,6 +1,6 @@
 // 页面和服务端之间的帧：Pipecat 的 ProtobufFrameSerializer（frames.proto）。只用到其中三种，手写编解码，
 // 免得为了几个字段引一个 protobuf 库和打包工具。
-// 字段号照 Pipecat 1.8.1 的 frames.proto；tests/protobuf_vectors.json 里有同一份，
+// 字段号照 Pipecat 1.8.1 的 frames.proto；protocol/protobuf_vectors.json 里有同一份，
 // Python 测试拿它对照 pipecat 自己的定义，Node 测试拿它对照这里，Pipecat 一改字段号两边就有一边红。
 
 export const FIELD = {

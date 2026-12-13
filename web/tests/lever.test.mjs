@@ -1,7 +1,7 @@
 // 挂断拨杆：人说话时会顺手点屏幕，点按式的挂断键很容易误触。这里钉住：点按不算，拖过 92% 再松手才算，其余一律弹回。
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { COMMIT, KEY_STEPS, REST, committed, hint, step } from "../src/walkie/web/lever.js";
+import { COMMIT, KEY_STEPS, REST, committed, hint, step } from "../lever.js";
 
 const MAX = 266; // 390pt 宽的 iPhone 上的行程
 const X0 = 40; // 按下时手指的 clientX

@@ -2,6 +2,12 @@
 # 统一入口。serve 起通话服务；channel 是给 Claude Code 会话的 MCP channel（walkie.channel）；
 # next / reply / task / status / voice 是电话那头的会话用的（walkie.cli）
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
+# Python 部分是 server/ 里的 uv 项目，venv 在 server/.venv
+PY="$ROOT/server/.venv/bin/python"
+py() {
+  [ -x "$PY" ] || { echo "没有 $PY：先跑 nix develop -c bin/walkie setup" >&2; exit 1; }
+  exec "$PY" -I -m "$@"
+}
 # 前台的 DeepSeek key 放在这个文件里，设 DEEPSEEK_API_KEY 一个变量，文件 0600。没有就不开前台，每句直接交给会话
 ENV="${XDG_CONFIG_HOME:-$HOME/.config}/walkie/env"
 load_env() { if [ -f "$ENV" ]; then set -a; . "$ENV"; set +a; fi; }
@@ -9,35 +15,35 @@ case "$1" in
   setup)
     # 在 nix develop 里跑
     set -e
-    cd "$ROOT" && uv sync
-    "$ROOT/.venv/bin/python" -I -m walkie.models  # turn 判断用的 FireRed 模型，进 $WALKIE_STATE/models，校验 sha256
-    echo "装好了：.venv" ;;
+    cd "$ROOT/server" && uv sync
+    "$PY" -I -m walkie.models  # turn 判断用的 FireRed 模型，进 $WALKIE_STATE/models，校验 sha256
+    echo "装好了：server/.venv" ;;
   serve)
     # 手机经 https://<本机>.ts.net 进来：Safari 只在 HTTPS 页面里给麦克风。
     # serve 归这里管。用 --bg：macOS 上用的是 Tailscale.app 时，
     # 前台模式的 tailscale serve 起不来。重复设置无副作用；服务停了，手机打开会是 502
     tailscale serve --bg --https=443 "http://127.0.0.1:${WALKIE_PORT:-7860}" >/dev/null
-    shift; load_env; exec "$ROOT/.venv/bin/python" -I -m walkie.server "$@" ;;
+    shift; load_env; py walkie.server "$@" ;;
   design-voices)
     # 按描述生成音色的参考录音（VoiceDesign 1.7B），存进 voices/；切换已有音色用 voice
-    shift; exec "$ROOT/.venv/bin/python" -I -m walkie.design_voices "$@" ;;
+    shift; py walkie.design_voices "$@" ;;
   bench)
-    # 量说完到第一声的延迟。对着另起的测试服务跑，见 src/walkie/bench.py 开头
-    shift; exec "$ROOT/.venv/bin/python" -I -m walkie.bench "$@" ;;
+    # 量说完到第一声的延迟。对着另起的测试服务跑，见 server/src/walkie/bench.py 开头
+    shift; py walkie.bench "$@" ;;
   replay)
-    # 离线回放 turn 判断：录音（serve --record）或 tests/turns，换阈值重跑，报误切率和平均等待
-    shift; exec "$ROOT/.venv/bin/python" -I -m walkie.replay "$@" ;;
+    # 离线回放 turn 判断：录音（serve --record）或 server/tests/turns，换阈值重跑，报误切率和平均等待
+    shift; py walkie.replay "$@" ;;
   front-eval)
     # 前台的离线评测：文字驱动真的 DeepSeek，数说出结果、该转没转的次数
-    shift; load_env; exec "$ROOT/.venv/bin/python" -I -m walkie.front_eval "$@" ;;
+    shift; load_env; py walkie.front_eval "$@" ;;
   test)
     # 在 nix develop 里跑：Python 测试，加上通话页的 Node 测试
-    cd "$ROOT" && "$ROOT/.venv/bin/python" -I -m pytest -q && node --test tests/*.test.mjs ;;
+    (cd "$ROOT/server" && "$PY" -I -m pytest -q) && cd "$ROOT/web" && node --test tests/*.test.mjs ;;
   channel)
     # .mcp.json 里配它，会话用 claude --dangerously-load-development-channels server:walkie 起。serve 没在跑就拉起来
-    shift; exec "$ROOT/.venv/bin/python" -I -m walkie.channel "$@" ;;
+    shift; py walkie.channel "$@" ;;
   next|reply|task|status|voice)
-    exec "$ROOT/.venv/bin/python" -I -m walkie.cli "$@" ;;
+    py walkie.cli "$@" ;;
   *) echo "用法: walkie <子命令>
   setup        装依赖、下载模型（在 nix develop 里跑）
   serve [--record]  起通话服务（127.0.0.1:\${WALKIE_PORT:-7860}，手机经 tailscale serve 的 HTTPS 进来）；

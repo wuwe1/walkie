@@ -2,7 +2,6 @@
 
 import asyncio
 import json
-from pathlib import Path
 
 import pipecat.frames.protobufs.frames_pb2 as pb
 from pipecat.frames.frames import (
@@ -14,9 +13,10 @@ from pipecat.frames.frames import (
 )
 from pipecat.serializers.protobuf import ProtobufFrameSerializer
 
+from walkie import ROOT
 from walkie.transport import PhoneSerializer
 
-V = json.loads((Path(__file__).parent / "protobuf_vectors.json").read_text())
+V = json.loads((ROOT / "protocol" / "protobuf_vectors.json").read_text())
 
 
 def pcm(samples: list[int]) -> bytes:

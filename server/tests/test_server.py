@@ -8,13 +8,14 @@ from contextlib import asynccontextmanager
 from pathlib import Path
 
 import aiohttp
+import pytest
 import uvicorn
 from pipecat.frames.frames import TranscriptionFrame, TTSAudioRawFrame
 from pipecat.services.settings import TTSSettings
 from pipecat.services.tts_service import TTSService
 
 from fake_deepseek import deepseek
-from walkie import server
+from walkie import ROOT, server
 from walkie.bridge import Bridge
 from walkie.floor import BargeIn
 from walkie.front import FILLER, GREETING, Front
@@ -133,10 +134,18 @@ def test_page_and_scripts_are_served_fresh():
                 async with http.get(base + path) as r:
                     assert r.status == 200, path
                     assert r.headers["Cache-Control"] == "no-cache", path
+            async with http.get(base + "/web/tests/page.test.mjs") as r:
+                assert r.status == 404  # web/tests/ 是测试，不给手机
             async with http.get(base + "/start") as r:
                 assert r.status in (404, 405)  # prebuilt 的 /start 不在了
 
     asyncio.run(go())
+
+
+def test_the_page_comes_from_the_repo_and_its_absence_stops_the_server(tmp_path):
+    assert server.WEB == ROOT / "web"
+    with pytest.raises(RuntimeError, match="找不到通话页"):
+        server.page_dir(tmp_path)
 
 
 def test_ping_pong_and_mute():

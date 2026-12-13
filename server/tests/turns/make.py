@@ -2,8 +2,8 @@
 
 每段合成完用 Qwen3-ASR 认一遍，对不上原文就重来（很短的段 TTS 常念出别的话）。
 每条存一个 flac 和一个 json（这条是什么、原文、停顿）；各次停顿的分数再由 walkie replay 算出来写进 json：
-  PYTHONPATH=src .venv/bin/python tests/turns/make.py
-  bin/walkie replay --rescore --write tests/turns
+  cd server && PYTHONPATH=src .venv/bin/python tests/turns/make.py
+  ../bin/walkie replay --rescore --write tests/turns
 
 局限：每段单独合成，段尾是念完一句的语气，不像真人句中停顿那样拖音；所以语气模型在这里偏向"说完了"。
 """

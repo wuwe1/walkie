@@ -1,4 +1,4 @@
-// 编解码和 tests/protobuf_vectors.json 对得上：那份字节由 test_protobuf.py 对照 Pipecat，protobuf.test.mjs 对照通话页。
+// 编解码和 protocol/protobuf_vectors.json 对得上：那份字节由 test_protobuf.py 对照 Pipecat，protobuf.test.mjs 对照通话页。
 import Foundation
 import Testing
 @testable import Walkie

@@ -14,7 +14,7 @@ globalThis.AudioWorkletProcessor = class {
   }
 };
 globalThis.registerProcessor = (_name, cls) => (Processor = cls);
-await import("../src/walkie/web/audio-output-processor.js");
+await import("../audio-output-processor.js");
 
 const ms = (n) => Math.round((n * RATE) / 1000);
 const push = (p, samples, value) => p.port.onmessage({ data: { frame: new Float32Array(samples).fill(value) } });

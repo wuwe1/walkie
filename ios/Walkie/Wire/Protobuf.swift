@@ -1,5 +1,5 @@
 // App 和服务端之间的帧：Pipecat 的 ProtobufFrameSerializer（frames.proto），和通话页的 web/protobuf.js 是同一份手写编解码。
-// 只用到其中三种帧，不为几个字段引 protobuf 库。字段号照 Pipecat 1.8.1；tests/protobuf_vectors.json 里有同一份，
+// 只用到其中三种帧，不为几个字段引 protobuf 库。字段号照 Pipecat 1.8.1；protocol/protobuf_vectors.json 里有同一份，
 // Python 测试拿它对照 pipecat，Node 测试对照页面，WalkieTests 对照这里。
 import Foundation
 

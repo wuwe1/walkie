@@ -22,13 +22,12 @@ import subprocess
 import sys
 import threading
 import time
-from pathlib import Path
 
-from walkie import STATE
+from walkie import ROOT, STATE
 from walkie.cli import fetch
 
 PROTOCOL = "2025-06-18"
-WALKIE = Path(__file__).resolve().parents[2] / "bin" / "walkie"
+WALKIE = ROOT / "bin" / "walkie"
 SERVE = [str(WALKIE), "serve"]
 SERVE_LOG = STATE / "serve.log"
 START_S = 180  # 拉起 serve 后最多等它这么久（加载模型）
@@ -190,7 +189,7 @@ def ensure_serve() -> bool:
         try:
             # 新的 session：Claude Code 退出时杀这个进程组，杀不到它
             subprocess.Popen(SERVE, stdin=subprocess.DEVNULL, stdout=log, stderr=log, start_new_session=True,
-                             cwd=WALKIE.parent.parent)
+                             cwd=ROOT)
         finally:
             os.close(log)
         print(f"walkie serve 没在跑，拉起来了，日志在 {SERVE_LOG}", file=sys.stderr)

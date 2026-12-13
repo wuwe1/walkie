@@ -2,9 +2,9 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
-import { decode, encodeAudio, encodeMessage, FIELD } from "../src/walkie/web/protobuf.js";
+import { decode, encodeAudio, encodeMessage, FIELD } from "../protobuf.js";
 
-const V = JSON.parse(readFileSync(new URL("./protobuf_vectors.json", import.meta.url)));
+const V = JSON.parse(readFileSync(new URL("../../protocol/protobuf_vectors.json", import.meta.url)));
 const bytes = (hex) => Uint8Array.from(hex.match(/../g), (h) => parseInt(h, 16));
 const hex = (u8) => Buffer.from(u8).toString("hex");
 

@@ -1,4 +1,4 @@
-// jitter buffer 和通话页的一样（tests/player.test.mjs 钉的那几条）：真欠载要加大缓冲并重新攒；
+// jitter buffer 和通话页的一样（web/tests/player.test.mjs 钉的那几条）：真欠载要加大缓冲并重新攒；
 // 一轮末尾的静音不加大缓冲，但下一轮照样先攒够再放。
 import Testing
 @testable import Walkie

@@ -42,7 +42,7 @@ targets:
     sources:
       - WalkieTests
       # 和 Python、Node 测试同一份字节
-      - path: ../tests/protobuf_vectors.json
+      - path: ../protocol/protobuf_vectors.json
         buildPhase: resources
     dependencies:
       - target: Walkie

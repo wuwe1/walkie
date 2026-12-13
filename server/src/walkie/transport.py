@@ -50,7 +50,7 @@ class SendAheadOutput(FastAPIWebsocketOutputTransport):
     走 DERP 中继时 RTT p99 有 670ms。TTS 生成得比实时快 3 倍多，余量是靠这个攒出来的，第一块照样一到就发，
     所以不增加首声延迟。打断时页面会清空缓冲，代价只是打断消息前面多排了最多 lead_s 秒的音频字节。
 
-    覆盖的是 Pipecat 1.8.1 的私有方法 _write_audio_sleep；tests/test_transport.py 钉着它的用法。
+    覆盖的是 Pipecat 1.8.1 的私有方法 _write_audio_sleep；server/tests/test_transport.py 钉着它的用法。
     """
 
     def __init__(self, *args, lead_s: float, **kwargs):

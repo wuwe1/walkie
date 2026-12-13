@@ -1,7 +1,7 @@
 // 端到端：在模拟器里对着另起的测试服务端打一通真电话。没设 WALKIE_SERVER 就跳过。
 // 绝不要指向正在用的服务。跑法（服务端、代理、walkie reply 由外面配合，见各步的注释）：
 //
-//   WALKIE_STATE=<临时目录> WALKIE_PORT=7872 .venv/bin/python -I -m walkie.server
+//   WALKIE_STATE=<临时目录> WALKIE_PORT=7872 server/.venv/bin/python -I -m walkie.server
 //   TEST_RUNNER_WALKIE_SERVER=http://127.0.0.1:<端口> TEST_RUNNER_WALKIE_REPLY=<要念的一句> \
 //     xcodebuild test -project ios/Walkie.xcodeproj -scheme WalkieE2E -destination 'platform=iOS Simulator,name=iPhone 16'
 //
