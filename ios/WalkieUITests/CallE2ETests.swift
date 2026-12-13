@@ -70,10 +70,21 @@ final class CallE2ETests: XCTestCase {
             XCUIDevice.shared.press(.home)
             sleep(3)
             shot("island")
+            // 按住灵动岛：展开的样子
+            let springboard = XCUIApplication(bundleIdentifier: "com.apple.springboard")
+            springboard.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.035)).press(forDuration: 1.2)
+            sleep(1)
+            shot("island-expanded")
+            XCUIDevice.shared.press(.home)
+            sleep(1)
             lock()
             sleep(3)
             shot("lockscreen")
+            // 第一次会问"允许 walkie 的实时活动？"：允许了，后面的更新才显示
+            let allow = springboard.buttons["允许"]
+            if allow.exists { allow.tap() }
             sleep(10)
+            shot("lockscreen-later") // 外面这时改了任务状态：锁屏上跟着变
             XCUIDevice.shared.press(.home) // 点亮屏幕
             app.activate()
             XCTAssert(app.buttons["hangup"].waitForExistence(timeout: 10), "回来时没通着")

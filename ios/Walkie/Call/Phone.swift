@@ -7,6 +7,7 @@
 // - 静音：麦克风的帧根本不发出去，同时告诉服务端一声。
 // - 挂断：先告诉服务端再关连接，不然服务端要等宽限期过了才算挂断。
 // - 扬声器：默认外放（和网页一样），可以切回听筒；接了耳机、蓝牙时跟着系统的路由。
+// - Live Activity：锁屏、灵动岛上显示状态、时长、任务，由这里本地更新（LiveCall），挂断就结束。
 // 和网页不同的是声音：CallKit 报一通系统电话，锁屏、切走都不断；CallKit 用不了（地区是中国大陆就不试）就只靠后台音频。
 import AVFAudio
 import Network
@@ -53,6 +54,7 @@ final class Phone {
 
     @ObservationIgnored private let log = Logger(subsystem: "walkie", category: "call")
     @ObservationIgnored private let uplink = Uplink()
+    @ObservationIgnored private let live = LiveCall()
     @ObservationIgnored private lazy var audio = AudioIO(onChunk: { [uplink] pcm in uplink.send(pcm) })
     @ObservationIgnored private var system: SystemCall?
     @ObservationIgnored private var link: Link?
@@ -83,6 +85,9 @@ final class Phone {
     }
 
     var inCall: Bool { phase == .dialing || phase == .live || phase == .reconnecting }
+
+    /// 锁屏、灵动岛上的 Live Activity 显示的。
+    private var activityState: LiveCall.State { .init(status: status, startedAt: startedAt, allTasks: tasks) }
 
     /// 界面上显示的状态。
     var status: CallStatus { Self.status(phase: phase, sound: sound, muted: muted, thinking: thinkingSince != nil) }
@@ -129,6 +134,7 @@ final class Phone {
         note = ""
         attempt = 0
         phase = .dialing
+        live.start(activityState)
         startTicker()
 
         // 只有真被拒了才说是权限问题；设音频会话出错按原样报（issue #5）
@@ -151,6 +157,7 @@ final class Phone {
         stopAudio()
         endedAt = Date()
         phase = startedAt != nil ? .ended : .idle
+        live.end(activityState)
     }
 
     func toggleMute() {
@@ -185,6 +192,7 @@ final class Phone {
         detach()?.close()
         stopAudio()
         failure = (title, sub)
+        live.end(activityState)
         phase = .idle
     }
 
@@ -284,6 +292,7 @@ final class Phone {
             : now.timeIntervalSince(saidAt) < Self.lingerS ? .speaking : .idle
         if next != sound { sound = next } // 没变就不写：界面只在真变了时刷新
         if sound == .speaking, thinkingSince != nil { thinkingSince = nil } // walkie 出声了，不再是"在想"
+        live.update(activityState, now: now)
     }
 
     // MARK: 连接

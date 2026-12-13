@@ -113,7 +113,7 @@ struct CallView: View {
     // MARK: 任务：没结束的在前，最多列 maxTasks 个
 
     private var tasks: some View {
-        let sorted = phone.tasks.filter(\.isOpen) + phone.tasks.filter { !$0.isOpen }
+        let sorted = TaskItem.ordered(phone.tasks)
         let shown = Array(sorted.prefix(Self.maxTasks))
         return VStack(alignment: .leading, spacing: 0) {
             Text("任务").font(.footnote.weight(.semibold)).foregroundStyle(.secondary)

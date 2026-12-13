@@ -1,5 +1,18 @@
-// 通话状态和任务状态怎么显示：字、SF Symbol、颜色。通话界面和 Live Activity 用同一份。
+// 通话状态和任务状态怎么显示：字、SF Symbol、颜色。App 和 Live Activity 的 widget 扩展共用这一份（Shared/）。
 import SwiftUI
+
+/// 任务列表里的一项（控制消息 tasks）。state 是 A2A 的小写状态名（working、input-required、completed、failed、canceled），
+/// 不认识的原样留着。
+struct TaskItem: Equatable, Hashable, Codable, Identifiable, Sendable {
+    var id: String
+    var title: String
+    var state: String
+
+    /// 显示的顺序：没结束的在前，按服务端给的顺序（先开的先列）；结束了的在后，后开的先列（多半是刚做完的）。
+    static func ordered(_ tasks: [TaskItem]) -> [TaskItem] {
+        tasks.filter(\.isOpen) + tasks.filter { !$0.isOpen }.reversed()
+    }
+}
 
 /// 一通电话现在在干什么，由 Phone.status 从真实的信号算出来。
 enum CallStatus: String, Codable, Hashable, Sendable {

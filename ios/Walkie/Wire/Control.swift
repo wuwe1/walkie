@@ -1,4 +1,4 @@
-// 控制消息：MessageFrame 里的一个 JSON 对象，和通话页发的、收的一样（约定在 protocol/control.json）。
+// 控制消息：MessageFrame 里的一个 JSON 对象，和通话页发的、收的一样（约定在 protocol/control.json）。任务列表的项 TaskItem 在 Shared/。
 import Foundation
 
 /// App → 服务端。
@@ -18,13 +18,6 @@ enum Outgoing {
     }
 
     var frame: Data { Protobuf.encodeMessage(json: json) }
-}
-
-/// 任务列表里的一项。state 是 A2A 的小写状态名（working、input-required、completed、failed、canceled），不认识的原样留着。
-struct TaskItem: Equatable, Hashable, Codable, Identifiable {
-    var id: String
-    var title: String
-    var state: String
 }
 
 /// 服务端 → App：心跳的回音、在录音、听完的一轮、要念的一句、当前的任务列表。一条消息里可能有几个键，都认。

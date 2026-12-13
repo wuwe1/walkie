@@ -1,6 +1,7 @@
 # 由 project.yml 生成
 /Walkie.xcodeproj/
 /Walkie/Info.plist
+/WalkieWidgets/Info.plist
 # 本机的签名设置
 /Local.xcconfig
 /build/

@@ -17,7 +17,10 @@ targets:
   Walkie:
     type: application
     platform: iOS
-    sources: [Walkie]
+    # Shared/：通话状态、任务、Live Activity 的数据，App 和 widget 扩展都编进去
+    sources: [Walkie, Shared]
+    dependencies:
+      - target: WalkieWidgets # 嵌进 App 的 PlugIns/
     info:
       path: Walkie/Info.plist
       properties:
@@ -32,10 +35,27 @@ targets:
         # 锁屏、切走以后声音不断
         UIBackgroundModes: [audio]
         NSMicrophoneUsageDescription: 打电话时把你的声音传给电脑上的 walkie。
+        # 通话中锁屏、灵动岛上的 Live Activity。由 App 本地更新，不用推送（免费的 Personal Team 没有推送能力）
+        NSSupportsLiveActivities: true
         ITSAppUsesNonExemptEncryption: false
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: $(WALKIE_BUNDLE_PREFIX).walkie
+  WalkieWidgets:
+    type: app-extension
+    platform: iOS
+    sources: [WalkieWidgets, Shared]
+    info:
+      path: WalkieWidgets/Info.plist
+      properties:
+        CFBundleDisplayName: walkie
+        CFBundleShortVersionString: "0.1.0"
+        CFBundleVersion: "1"
+        NSExtension:
+          NSExtensionPointIdentifier: com.apple.widgetkit-extension
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: $(WALKIE_BUNDLE_PREFIX).walkie.widgets
   WalkieTests:
     type: bundle.unit-test
     platform: iOS

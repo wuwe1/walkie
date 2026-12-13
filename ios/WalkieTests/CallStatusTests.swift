@@ -38,3 +38,26 @@ struct CallKitRegionTests {
         #expect(SystemCall.allowed(in: nil))
     }
 }
+
+struct LiveCallTests {
+    private let t0 = Date(timeIntervalSinceReferenceDate: 0)
+    private func state(_ s: CallStatus, _ tasks: [TaskItem] = []) -> LiveCall.State {
+        .init(status: s, startedAt: t0, allTasks: tasks)
+    }
+
+    @Test func 变了才推_两次至少隔一秒() {
+        #expect(!LiveCall.shouldPush(state(.listening), last: state(.listening), lastAt: t0, now: t0 + 5))
+        #expect(!LiveCall.shouldPush(state(.speaking), last: state(.listening), lastAt: t0, now: t0 + 0.5))
+        #expect(LiveCall.shouldPush(state(.speaking), last: state(.listening), lastAt: t0, now: t0 + 1))
+        #expect(LiveCall.shouldPush(state(.listening, [TaskItem(id: "t-1", title: "x", state: "working")]),
+                                    last: state(.listening), lastAt: t0, now: t0 + 2))
+    }
+
+    @Test func 任务没结束的在前_最多三个() {
+        let tasks = ["completed", "working", "failed", "input-required", "working"].enumerated().map {
+            TaskItem(id: "t-\($0.offset + 1)", title: "任务", state: $0.element)
+        }
+        #expect(state(.listening, tasks).tasks.map(\.id) == ["t-2", "t-4", "t-5"])
+        #expect(TaskItem.ordered(tasks).map(\.id) == ["t-2", "t-4", "t-5", "t-3", "t-1"])
+    }
+}
