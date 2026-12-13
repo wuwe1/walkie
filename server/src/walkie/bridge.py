@@ -64,6 +64,8 @@ FAILED = "TASK_STATE_FAILED"
 CANCELED = "TASK_STATE_CANCELED"
 STATES = {"working": WORKING, "input-required": INPUT_REQUIRED, "completed": COMPLETED, "failed": FAILED, "canceled": CANCELED}
 TERMINAL = {COMPLETED, FAILED, CANCELED}
+PHONE_STATE = {v: k for k, v in STATES.items()}  # 给手机的状态名：A2A 的小写写法（working、input-required……）
+PHONE_DONE = 3  # 手机上除了没结束的任务，再列最近结束的几个
 # 给前台看的状态名
 SPOKEN_STATE = {WORKING: "进行中", INPUT_REQUIRED: "在等用户回答", COMPLETED: "已完成", FAILED: "失败了", CANCELED: "已取消"}
 TITLE_MAX = 16  # 字；前台报进度时念它
@@ -256,6 +258,12 @@ class Bridge:
                      "只是应答换成\"电脑那边现在没人接，我先记下，接上了就办。\"（可以超过十个字），"
                      "不说\"我跟它说\"\"我让它去查\"")
         return "任务：\n" + ("\n".join(lines) or "（没有）") + f"\n助手：{agent}"
+
+    def phone_tasks(self) -> list[dict]:
+        """给手机看的任务列表（控制消息 tasks）：没结束的都列，结束了的只列最近 PHONE_DONE 个。"""
+        done = [t for t in self.tasks.values() if t.state in TERMINAL][-PHONE_DONE:]
+        return [{"id": t.id, "title": t.title, "state": PHONE_STATE[t.state]}
+                for t in self.tasks.values() if t.state not in TERMINAL or t in done]
 
     # 会话来取
 

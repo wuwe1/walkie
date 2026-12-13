@@ -103,7 +103,7 @@ def user_messages(events: list[dict]) -> list[dict]:
     return [e["message"] for e in events if e.get("message", {}).get("role") == "ROLE_USER"]
 
 
-async def recv_message(ws, timeout: float = 3, skip=("say",)) -> dict:
+async def recv_message(ws, timeout: float = 3, skip=("say", "tasks")) -> dict:
     """下一条 MessageFrame（跳过音频等别的帧，也跳过 skip 里的消息）。"""
     from pipecat.frames.protobufs import frames_pb2 as pb
 
@@ -189,10 +189,42 @@ def test_control_messages_follow_the_protocol():
                     assert await recv_message(ws) == down["heard"]
                     async with local.post("http://walkie/reply", data=down["say"]["say"].encode()) as r:
                         assert r.status == 200
-                    while (await recv_message(ws, skip=("recording", "heard", "pong"))) != down["say"]:
+                    while (await recv_message(ws, skip=("recording", "heard", "pong", "tasks"))) != down["say"]:
                         pass  # 先是问候、垫话
                     await ws.send_bytes(message(up["hangup"]))
                     await take_until(local, lambda e: e.get("call", {}).get("state") == "ended", GRACE / 2)
+
+    asyncio.run(go())
+
+
+def test_the_phone_gets_the_task_list_on_connect_and_whenever_it_changes():
+    """控制消息 tasks：接通时发一次，前台开任务、会话开任务和改状态时都整个再发。形状照 protocol/control.json。"""
+    clean = [json.loads(d["json"]) for d in CONTROL["downstream"]
+             if "tasks" in d["reads"] and json.loads(d["json"]) == d["reads"]]
+    empty, two = clean
+    replies = ["转好，我让它去查。\n【查明天上海天气】用户想知道明天上海会不会下雨。"]
+
+    async def tasks(ws):
+        return await recv_message(ws, skip=("say", "heard"))
+
+    async def go():
+        async with deepseek(replies) as url, running(Front(url=url, key="k")) as (http, base, local):
+            async with http.ws_connect(base.replace("http", "ws") + "/ws") as ws:
+                assert await tasks(ws) == empty
+                await take(local)
+                await hear("明天上海下雨吗")
+                assert await tasks(ws) == {"tasks": [{"id": "t-1", "title": "查明天上海天气", "state": "working"}]}
+                async with local.post("http://walkie/task", json={"title": "跑测试"}) as r:
+                    assert r.status == 200
+                assert [t["state"] for t in (await tasks(ws))["tasks"]] == ["working", "working"]
+                async with local.post("http://walkie/task/t-1", json={"state": "completed"}) as r:
+                    assert r.status == 200
+                await tasks(ws)
+                async with local.post("http://walkie/task/t-2", json={"state": "input-required", "say": "跑哪个？"}):
+                    pass
+                assert await tasks(ws) == two
+            async with http.ws_connect(base.replace("http", "ws") + "/ws") as ws:  # 重连：再发一次
+                assert await tasks(ws) == two
 
     asyncio.run(go())
 
@@ -201,7 +233,7 @@ def test_a_new_call_is_greeted_with_the_canned_phrase():
     async def go():
         async with running() as (http, base, _):
             async with http.ws_connect(base.replace("http", "ws") + "/ws") as ws:
-                assert await recv_message(ws, skip=()) == {"say": GREETING}
+                assert await recv_message(ws, skip=("tasks",)) == {"say": GREETING}
 
     asyncio.run(go())
 
@@ -367,7 +399,7 @@ def test_what_the_session_says_after_hangup_is_said_first_on_the_next_call():
                 assert (await r.json())["held"] is True
             assert (await server.status())["held"] == 2
             async with http.ws_connect(base.replace("http", "ws") + "/ws") as ws:
-                said = [(await recv_message(ws, skip=()))["say"] for _ in range(3)]
+                said = [(await recv_message(ws, skip=("tasks",)))["say"] for _ in range(3)]
                 assert said == [GREETING, "测试在跑。", "测试都过了。"]
             assert (await server.status())["held"] == 0
 

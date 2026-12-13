@@ -123,8 +123,17 @@ async def heard(text: str) -> None:
             await speak(NOBODY, True)
         for d in outcome.dispatches:
             bridge.dispatch(d, outcome.meta())
+        if outcome.dispatches:
+            await send_tasks()
         if outcome.forward:
             bridge.user_message(text, outcome.meta())
+
+
+async def send_tasks(conn: PipelineConnection | None = None) -> None:
+    """任务列表发给手机（控制消息 tasks）：接通、重连时，和任务有变动时。断着就不发，接回来会再发。"""
+    conn = conn or (call.conn if call is not None else None)
+    if isinstance(conn, PipelineConnection):
+        await conn.worker.queue_frame(OutputTransportMessageUrgentFrame(message={"tasks": bridge.phone_tasks()}))
 
 
 def spoken(s: Speech) -> None:
@@ -235,6 +244,7 @@ async def ws(websocket: WebSocket):
         global call
         if RECORDER is not None:  # 页面一直亮着"录音中"
             await conn.worker.queue_frame(OutputTransportMessageUrgentFrame(message={"recording": True}))
+        await send_tasks(conn)
         if call is None:
             call = Call(conn, grace_s=GRACE_S, on_end=call_ended)
             front.history.clear()
@@ -300,6 +310,7 @@ async def say_for_task(event: dict) -> dict:
 async def task_new(request: Request):
     body = await request.json()
     task, event = bridge.new_task(body.get("title", ""), body.get("say"))
+    await send_tasks()
     return {"task": task.a2a(), **await say_for_task(event)}
 
 
@@ -307,6 +318,7 @@ async def task_new(request: Request):
 async def task_update(task_id: str, request: Request):
     body = await request.json()
     event = bridge.update_task(task_id, body.get("state", ""), body.get("say"))
+    await send_tasks()
     return {**event, **await say_for_task(event)}
 
 

@@ -20,18 +20,27 @@ enum Outgoing {
     var frame: Data { Protobuf.encodeMessage(json: json) }
 }
 
-/// 服务端 → App：心跳的回音、在录音、听完的一轮、要念的一句。一条消息里可能有几个键，都认。
+/// 任务列表里的一项。state 是 A2A 的小写状态名（working、input-required、completed、failed、canceled），不认识的原样留着。
+struct TaskItem: Equatable, Hashable, Codable, Identifiable {
+    var id: String
+    var title: String
+    var state: String
+}
+
+/// 服务端 → App：心跳的回音、在录音、听完的一轮、要念的一句、当前的任务列表。一条消息里可能有几个键，都认。
 struct Incoming: Equatable {
     var pong: Int64?
     var recording = false
     var heard: String?
     var say: String?
+    var tasks: [TaskItem]? // 每次整个发；类型不对的项跳过
 
-    init(pong: Int64? = nil, recording: Bool = false, heard: String? = nil, say: String? = nil) {
+    init(pong: Int64? = nil, recording: Bool = false, heard: String? = nil, say: String? = nil, tasks: [TaskItem]? = nil) {
         self.pong = pong
         self.recording = recording
         self.heard = heard
         self.say = say
+        self.tasks = tasks
     }
 
     /// 不是 JSON 对象就是 nil。
@@ -41,5 +50,12 @@ struct Incoming: Equatable {
         recording = (obj["recording"] as? NSNumber).map { CFGetTypeID($0) == CFBooleanGetTypeID() && $0.boolValue } ?? false
         heard = obj["heard"] as? String
         say = obj["say"] as? String
+        tasks = (obj["tasks"] as? [Any]).map { list in
+            list.compactMap { item in
+                guard let t = item as? [String: Any], let id = t["id"] as? String, let title = t["title"] as? String,
+                      let state = t["state"] as? String else { return nil }
+                return TaskItem(id: id, title: title, state: state)
+            }
+        }
     }
 }

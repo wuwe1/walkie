@@ -45,6 +45,7 @@ struct Control: Decodable {
         let recording: Bool?
         let heard: String?
         let say: String?
+        let tasks: [TaskItem]?
     }
 
     struct Down: Decodable {
@@ -136,7 +137,7 @@ struct ProtobufTests {
     @Test func 下行_控制消息认出的和约定一致() {
         for d in Control.shared.downstream {
             let r = d.reads
-            let want = Incoming(pong: r.pong, recording: r.recording ?? false, heard: r.heard, say: r.say)
+            let want = Incoming(pong: r.pong, recording: r.recording ?? false, heard: r.heard, say: r.say, tasks: r.tasks)
             #expect(Incoming(json: Data(d.json.utf8)) == want, "\(d.json)")
         }
         #expect(Incoming(json: Data("[]".utf8)) == nil)

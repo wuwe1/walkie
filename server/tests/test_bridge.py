@@ -236,3 +236,17 @@ def test_what_was_dispatched_with_nobody_attached_is_delivered_when_a_session_co
         assert got[1]["task"]["id"] == task.id and got[2]["message"]["taskId"] == task.id
 
     asyncio.run(go())
+
+
+def test_the_phone_sees_open_tasks_and_the_last_few_finished():
+    b = bridge_in_call()
+    for i in range(6):
+        b.new_task(f"任务{i}")
+    for i in (1, 2, 3, 4, 5):
+        b.update_task(f"t-{i}", "completed" if i != 4 else "canceled")
+    assert b.phone_tasks() == [
+        {"id": "t-3", "title": "任务2", "state": "completed"},
+        {"id": "t-4", "title": "任务3", "state": "canceled"},
+        {"id": "t-5", "title": "任务4", "state": "completed"},
+        {"id": "t-6", "title": "任务5", "state": "working"},
+    ]
