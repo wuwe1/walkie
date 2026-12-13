@@ -9,7 +9,8 @@ DeepSeek 慢了或者挂了，只用预合成的"嗯。"补空档：0.9s 还没�
 这句的原话交给会话，标 handled: none，"嗯。"还没念过就补念一声。连着失败两次，60s 内不再调，每句直接念"嗯。"
 交给会话；之后再试，再失败等得更久。
 
-发给 DeepSeek 的只有文字：这一句、这通电话最近的对话、Task 列表。日志里不记这些，也不记它的回复。
+挂断时它写几行摘要交给会话（summarize）：这是通话内容唯一有意落下来的地方，落在会话的记录里。
+发给 DeepSeek 的只有文字：这一句、这通电话最近的对话、Task 列表。日志里不记这些，也不记它的回复和摘要。
 """
 
 import asyncio
@@ -32,6 +33,7 @@ MODEL = "deepseek-v4-flash"
 FILLER_S = int(os.environ.get("WALKIE_FILLER_MS", "900")) / 1000
 GIVE_UP_S = 2.5  # 这么久还没有标记，这一句算前台失败
 MAX_S = 10.0  # 一次回复最多给这么久（转的要写完给会话的话）
+SUMMARY_S = 20.0  # 挂断后写摘要最多给这么久
 HISTORY = 40  # 句，约 20 轮
 
 FILLER = "嗯。"
@@ -74,6 +76,8 @@ PROMPT = f"""你是电话前台，接整通电话。用户在用手机打电话�
 - 用户在跟旁边的人说话，不是对你也不是对助手（叫了别人的称呼，或者在跟别人交代和这通电话无关的事），输出「答」，后面什么也不说。
 - 说口语：不用列表、Markdown、表情和英文缩写，数字写成念得出来的样子。写给助手的话不用念，照常写。
 - 不承诺"等会儿打给你"。"""
+
+SUMMARY_PROMPT = """下面是一通电话的记录（用户、前台、助手三方说的话）和这通电话里交给助手的任务。给助手写这通电话的摘要，三到六行，每行一句：用户聊了什么，交给了助手哪些事，还有什么没定下来、或者用户等着回音的。只写记录里有的，不编，不用 Markdown 标题。"""
 
 
 @dataclass(frozen=True)
@@ -289,3 +293,17 @@ class Front:
             handled = "answered"
         return Outcome(handled, reply, tuple(dispatches))
 
+    async def summarize(self, said: list[tuple[str, str]], tasks: str) -> str | None:
+        """挂断后写给会话的摘要。前台不可用就返回 None。"""
+        if not self.key or not self.breaker.allow(time.monotonic()):
+            return None
+        record = "\n".join(f"{who}：{t}" for who, t in said)
+        messages = [{"role": "system", "content": SUMMARY_PROMPT},
+                    {"role": "user", "content": f"通话记录：\n{record}\n\n{tasks}"}]
+        try:
+            async with asyncio.timeout(SUMMARY_S):
+                text = "".join([d async for d in self._stream(messages, max_tokens=400)]).strip()
+        except (TimeoutError, aiohttp.ClientError, FrontError, ValueError, KeyError, IndexError) as e:
+            logger.warning(f"前台没写成摘要（{type(e).__name__}）")
+            return None
+        return text or None

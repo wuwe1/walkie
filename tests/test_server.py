@@ -289,6 +289,47 @@ def test_what_the_session_says_after_hangup_is_said_first_on_the_next_call():
     asyncio.run(go())
 
 
+def test_hangup_pushes_a_summary_to_the_session():
+    replies = ["转好，我让它去查。\n【查天气】用户想知道明天上海会不会下雨。", "用户问了明天上海的天气，已交给助手去查。"]
+    requests: list = []
+
+    async def go():
+        async with deepseek(replies, requests=requests) as url, running(Front(url=url, key="k")) as (http, base, local):
+            async with http.ws_connect(base.replace("http", "ws") + "/ws") as ws:
+                [connected] = await take(local)
+                await hear("明天上海下雨吗")
+                await take_until(local, lambda e: "task" in e)
+                await ws.send_bytes(message({"hangup": True}))
+                got = await take_until(local, lambda e: "summary" in e)
+            assert got[-1] == {"summary": {"contextId": connected["call"]["contextId"],
+                                           "text": "用户问了明天上海的天气，已交给助手去查。"}}
+            record = requests[-1]["body"]["messages"][-1]["content"]
+            assert "用户：明天上海下雨吗" in record and "「查天气」进行中" in record
+
+    asyncio.run(go())
+
+
+def test_without_the_front_the_summary_lists_the_tasks_and_a_silent_call_gets_none():
+    async def go():
+        async with running() as (http, base, local):
+            async with http.ws_connect(base.replace("http", "ws") + "/ws") as ws:  # 一句话也没说
+                await take(local)
+                await ws.send_bytes(message({"hangup": True}))
+                await take(local)
+            assert await take(local, 0.3) == []
+            async with http.ws_connect(base.replace("http", "ws") + "/ws") as ws:
+                await take(local)
+                await hear("帮我跑一下测试")
+                await take_until(local, lambda e: "message" in e)
+                async with local.post("http://walkie/task", json={"title": "跑测试"}) as r:
+                    assert r.status == 200
+                await ws.send_bytes(message({"hangup": True}))
+                got = await take_until(local, lambda e: "summary" in e)
+            assert got[-1]["summary"]["text"] == "前台没写成摘要。这通电话开过的任务：\n- t-1「跑测试」进行中"
+
+    asyncio.run(go())
+
+
 def test_task_say_is_spoken_and_unspeakable_text_is_refused():
     async def go():
         async with running() as (http, base, local):
@@ -356,8 +397,8 @@ def test_what_was_said_never_reaches_the_log():
     lines = []
     sink = logger.add(lambda m: lines.append(str(m)), level=server.LOG_LEVEL)
 
-    secrets = ("机密的一句话", "机密的回答", "机密的标题", "机密的请求", "机密的回话", "机密的留言")
-    replies = ["转机密的回答。\n【机密的标题】机密的请求。"]
+    secrets = ("机密的一句话", "机密的回答", "机密的标题", "机密的请求", "机密的回话", "机密的摘要", "机密的留言")
+    replies = ["转机密的回答。\n【机密的标题】机密的请求。", "机密的摘要。"]
 
     async def go():
         async with deepseek(replies) as url, running(Front(url=url, key="k")) as (http, base, local):
@@ -370,7 +411,7 @@ def test_what_was_said_never_reaches_the_log():
                     assert r.status == 200
                 await asyncio.sleep(0.3)
                 await ws.send_bytes(message({"hangup": True}))
-                await take_until(local, lambda e: e.get("call", {}).get("state") == "ended")
+                await take_until(local, lambda e: "summary" in e)
             async with local.post("http://walkie/reply", data="机密的留言。".encode()) as r:
                 assert r.status == 200
 

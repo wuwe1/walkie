@@ -8,7 +8,7 @@
 
 一轮话的路线：turn 判断（turns）等用户说完、整轮识别，交给前台（front）。前台自己答，或者写一段话开个 Task
 交给桥（bridge）；前台没接上才把原话交过去。会话用 `walkie next`（或者 `walkie channel`）取走，
-用 `walkie reply` / `walkie task` 回话：在通话中就念，挂断了就留到下次接通先说。
+用 `walkie reply` / `walkie task` 回话：在通话中就念，挂断了就留到下次接通先说。挂断时前台写个摘要交给会话。
 会话不在这个进程里，所以电话那头可以是任何会跑命令的东西（比如一个 Claude Code 会话）。
 
 跑法：WALKIE_PORT=7860 python -I -m walkie.server [--record]
@@ -37,7 +37,7 @@ from pipecat.transports.websocket.fastapi import FastAPIWebsocketParams
 from pipecat.workers.runner import WorkerRunner
 
 from walkie import STATE
-from walkie.bridge import Bridge, BridgeError, Usage
+from walkie.bridge import SPOKEN_STATE, Bridge, BridgeError, Usage
 from walkie.call import Call
 from walkie.floor import Floor, Speech, Spoken, Utterance, sentences
 from walkie.front import CANNED, GREETING, Front
@@ -124,7 +124,22 @@ def cut(utterances: list[Utterance]) -> None:
 def call_ended():
     global call
     call = None
-    bridge.end_call()
+    context_id = bridge.end_call()
+    said = list(front.history)
+    if not any(who == "用户" for who, _ in said):
+        return  # 用户一句话也没说：不用摘要
+    background(summarize(context_id, said))
+
+
+async def summarize(context_id: str | None, said: list[tuple[str, str]]) -> None:
+    """挂断后把这通电话的摘要交给会话。前台写不成，就只列这通电话开过的任务。"""
+    tasks = [t for t in bridge.tasks.values() if t.context_id == context_id]
+    listed = "\n".join(f"- {t.id}「{t.title}」{SPOKEN_STATE[t.state]}" for t in tasks)
+    text = await front.summarize(said, f"交给助手的任务：\n{listed or '（没有）'}")
+    if text is None:
+        text = "前台没写成摘要。" + (f"这通电话开过的任务：\n{listed}" if tasks else "这通电话没开任务。")
+    bridge.summary(context_id, text)
+    logger.info(f"摘要交给会话了，{len(text)} 字")  # 不记内容
 
 
 def background(coro) -> None:

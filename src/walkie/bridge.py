@@ -2,7 +2,8 @@
 
 取的子集：Message（ROLE_USER / ROLE_AGENT，parts 只有 text）、Task（id、contextId、status、history、metadata）、
 TaskStatusUpdateEvent。JSON 照 ProtoJSON：字段 camelCase，枚举是大写字符串。一通电话一个 contextId。
-walkie 自己只加三个 metadata 键：walkie/front、walkie/interruptedAt、walkie/title；外加一种行：call（接通、挂断）。
+walkie 自己只加三个 metadata 键：walkie/front、walkie/interruptedAt、walkie/title；外加两种行：call（接通、挂断）
+和 summary（挂断后前台写的摘要）。
 
 前台接整通电话：要会话做事或拍板时，它自己写一段自足的话（Dispatch），开一个 Task 带上它，或者发给已有的 Task；
 用户的原话不再逐句交给会话。前台不可用时才把原话交过去（user_message）。
@@ -131,9 +132,15 @@ class Bridge:
         self.context_id = f"c-{datetime.now():%Y%m%d}-{next(self._calls)}"
         self._post({"call": {"contextId": self.context_id, "state": "connected"}})
 
-    def end_call(self) -> None:
-        self._post({"call": {"contextId": self.context_id, "state": "ended"}})
-        self.context_id = None
+    def end_call(self) -> str | None:
+        """返回挂断的这通电话的 contextId。"""
+        ended, self.context_id = self.context_id, None
+        self._post({"call": {"contextId": ended, "state": "ended"}})
+        return ended
+
+    def summary(self, context_id: str | None, text: str) -> None:
+        """挂断后前台写的摘要。"""
+        self._post({"summary": {"contextId": context_id, "text": text}})
 
     # 消息
 

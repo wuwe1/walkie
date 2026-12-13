@@ -1,6 +1,7 @@
-"""前台：标记、按句念、写给会话的话、降级（垫话、转交原话、断路）。DeepSeek 用假的。"""
+"""前台：标记、按句念、写给会话的话、降级（垫话、转交原话、断路）、摘要。DeepSeek 用假的。"""
 
 import asyncio
+import time
 
 from fake_deepseek import deepseek
 from walkie.bridge import Dispatch
@@ -164,6 +165,33 @@ def test_request_turns_thinking_off_and_carries_the_call_so_far():
 
 def test_without_a_key_every_sentence_is_forwarded():
     assert run(Front(key=None)) == (Outcome("none"), [(FILLER, True)])
+
+
+def test_summary_is_written_from_the_call_and_the_tasks():
+    requests: list = []
+
+    async def go():
+        async with deepseek(["用户问了天气，交给助手去查。"], requests=requests) as url:
+            front = front_for(url)
+            text = await front.summarize([("用户", "明天下雨吗"), ("前台", "好，我让它去查。")], "交给助手的任务：\n- t-1「查天气」进行中")
+            await front.close()
+            return text
+
+    assert asyncio.run(go()) == "用户问了天气，交给助手去查。"
+    content = requests[0]["body"]["messages"][-1]["content"]
+    assert "用户：明天下雨吗" in content and "「查天气」" in content
+
+
+def test_no_summary_when_the_front_is_down():
+    async def go():
+        async with deepseek([], hang=True) as url:
+            front = front_for(url)
+            for _ in range(2):  # 连着失败两次：断开 60s
+                front.breaker.fail(time.monotonic())
+            return await front.summarize([("用户", "喂")], "")
+
+    assert asyncio.run(go()) is None
+    assert asyncio.run(Front(key=None).summarize([("用户", "喂")], "")) is None
 
 
 def test_breaker_backs_off_after_reopening():

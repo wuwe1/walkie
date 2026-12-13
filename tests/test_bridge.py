@@ -122,6 +122,19 @@ def test_front_titles_are_cut_to_length_and_kept_speakable():
     assert b.dispatch(Dispatch("看 `main.py`", "x"), {}).title == "用户交代的事"
 
 
+def test_hangup_returns_the_call_and_the_summary_follows():
+    async def go():
+        b = bridge_in_call()
+        ctx = b.context_id
+        await b.take(0)
+        assert b.end_call() == ctx and b.context_id is None
+        b.summary(ctx, "聊了天气。")
+        got = await b.take(0)
+        assert got == [{"call": {"contextId": ctx, "state": "ended"}}, {"summary": {"contextId": ctx, "text": "聊了天气。"}}]
+
+    asyncio.run(go())
+
+
 def test_the_answer_to_the_only_open_question_carries_its_task_id():
     async def go():
         b = bridge_in_call()
