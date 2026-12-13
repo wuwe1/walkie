@@ -6,6 +6,7 @@ struct SettingsView: View {
     @AppStorage(Phone.useCallKitKey) private var useCallKit = true
     @State private var draft = ""
     @Environment(\.dismiss) private var dismiss
+    private let callKitAllowed = SystemCall.allowed()
 
     var body: some View {
         let ws = ServerURL.webSocket(from: draft)
@@ -25,9 +26,13 @@ struct SettingsView: View {
                     Text(ws.map { "连 \($0.absoluteString)" } ?? "手机 Safari 打开通话页的那个地址")
                 }
                 Section {
-                    Toggle("系统通话（CallKit）", isOn: $useCallKit)
+                    // 中国大陆用不了 CallKit：开关关着、灰掉，说明原因；别的地区照常能选
+                    Toggle("系统通话（CallKit）", isOn: callKitAllowed ? $useCallKit : .constant(false))
+                        .disabled(!callKitAllowed)
                 } footer: {
-                    Text("锁屏、灵动岛上显示成一通电话，蓝牙耳机能接。系统不让用时（比如区域设在中国大陆）会自动只用后台音频，锁屏也不断。")
+                    Text(callKitAllowed
+                        ? "锁屏、灵动岛上显示成一通电话，蓝牙耳机能接。系统不让用时会自动只用后台音频，锁屏也不断。"
+                        : "这台手机的地区是中国大陆，系统不提供通话接口，只用后台音频，锁屏也不断。")
                 }
             }
             .navigationTitle("设置")

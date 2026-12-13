@@ -1,6 +1,7 @@
 // CallKit：把这通电话报给系统，锁屏、灵动岛、蓝牙耳机、控制中心都当它是一通电话。
 // 音频会话由系统在 provider(_:didActivate:) 里激活，这时候才起音频引擎。
-// CallKit 用不了（比如区域设成中国大陆的机器上可能被限制）时 start() 抛错，Phone 改用后台音频自己激活会话，电话照样通。
+// 地区设成中国大陆的机器上 CallKit 用不了（真机实测：请求被拒），Phone 看 allowed 直接不试，只用后台音频。
+// 别的原因用不了时 start() 抛错，Phone 改用后台音频自己激活会话，电话照样通。
 import AVFAudio
 import CallKit
 import os
@@ -21,6 +22,11 @@ final class SystemCall: NSObject {
     private let controller = CXCallController()
     private let handlers: Handlers
     private(set) var call: UUID?
+
+    /// 这台机器上能不能用 CallKit：看的是系统设置里的地区，不是语言，也不是 App Store 的区。
+    nonisolated static func allowed(in region: Locale.Region? = Locale.current.region) -> Bool {
+        region != .chinaMainland
+    }
 
     init(handlers: Handlers) {
         let config = CXProviderConfiguration()

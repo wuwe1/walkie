@@ -15,7 +15,7 @@
 
 `nix develop -c bin/walkie setup` 装依赖，`bin/walkie serve` 起服务，手机打开 `https://<本机>.ts.net/`。其余子命令见 `bin/walkie`。要 Apple Silicon（MLX）。
 
-也可以不用 Safari，用 `ios/` 里的原生 App 打（协议同一个，锁屏、切走不断，接 CallKit）：`cd ios && nix develop .. -c xcodegen` 生成工程，签名照 `ios/Local.xcconfig.example` 填。
+也可以不用 Safari，用 `ios/` 里的原生 App 打（协议同一个，锁屏、切走不断，接 CallKit；地区设在中国大陆的手机上系统不给 CallKit，就只用后台音频）：`cd ios && nix develop .. -c xcodegen` 生成工程，签名照 `ios/Local.xcconfig.example` 填。
 
 目录：`server/` 是服务端（Python，uv 项目，venv 在 `server/.venv`），`web/` 是通话页（服务端直接从这里给），`ios/` 是 App，`protocol/` 是三边测试共用的协议样例。合并前跑 `nix develop -c bin/walkie test`：Python、Node，有 Xcode 再加 iOS 单元测试。
 

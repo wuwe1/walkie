@@ -7,7 +7,7 @@
 // - 静音：麦克风的帧根本不发出去，同时告诉服务端一声。
 // - 挂断：先告诉服务端再关连接，不然服务端要等宽限期过了才算挂断。
 // - 扬声器：默认外放（和网页一样），可以切回听筒；接了耳机、蓝牙时跟着系统的路由。
-// 和网页不同的是声音：CallKit 报一通系统电话，锁屏、切走都不断；CallKit 用不了就只靠后台音频。
+// 和网页不同的是声音：CallKit 报一通系统电话，锁屏、切走都不断；CallKit 用不了（地区是中国大陆就不试）就只靠后台音频。
 import AVFAudio
 import Network
 import Observation
@@ -191,6 +191,7 @@ final class Phone {
     // MARK: 声音
 
     private var useCallKit: Bool {
+        guard SystemCall.allowed() else { return false } // 中国大陆：不试，也不报"不可用"
         let d = UserDefaults.standard
         return d.object(forKey: Self.useCallKitKey) == nil || d.bool(forKey: Self.useCallKitKey) // 没设过就用
     }

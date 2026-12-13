@@ -1,4 +1,5 @@
 // 通话状态从信号算出来的规矩，和任务状态的显示。
+import Foundation
 import Testing
 @testable import Walkie
 
@@ -26,5 +27,14 @@ struct CallStatusTests {
         #expect(TaskItem(id: "t-1", title: "x", state: "working").isOpen)
         #expect(!TaskItem(id: "t-1", title: "x", state: "completed").isOpen)
         #expect(TaskItem(id: "t-1", title: "x", state: "rejected").stateTitle == "rejected")
+    }
+}
+
+struct CallKitRegionTests {
+    @Test func 地区是中国大陆就不用CallKit_别的地区照常() {
+        #expect(!SystemCall.allowed(in: .chinaMainland))
+        #expect(SystemCall.allowed(in: .unitedStates))
+        #expect(SystemCall.allowed(in: Locale.Region("HK")))
+        #expect(SystemCall.allowed(in: nil))
     }
 }
