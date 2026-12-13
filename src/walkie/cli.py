@@ -34,18 +34,24 @@ class UnixConnection(http.client.HTTPConnection):
         self.sock.connect(self._path)
 
 
-def request(method: str, path: str, body: bytes | None = None, *, timeout: float = 30, headers=None) -> int:
+def fetch(method: str, path: str, body: bytes | None = None, *, timeout: float = 30, headers=None) -> tuple[int, str]:
+    """发一个请求到 agent.sock，返回 (HTTP 状态码, 正文)。walkie 没在跑就抛 OSError。"""
     conn = UnixConnection(str(SOCK), timeout)
     try:
         conn.request(method, path, body=body, headers=headers or {})
         r = conn.getresponse()
-        data = r.read().decode()
+        return r.status, r.read().decode()
+    finally:
+        conn.close()
+
+
+def request(method: str, path: str, body: bytes | None = None, *, timeout: float = 30, headers=None) -> int:
+    try:
+        status, data = fetch(method, path, body, timeout=timeout, headers=headers)
     except (FileNotFoundError, ConnectionRefusedError):
         print(f"walkie 没在跑（连不上 {SOCK}）", file=sys.stderr)
         return 5
-    finally:
-        conn.close()
-    if r.status >= 400:
+    if status >= 400:
         try:
             err = json.loads(data)
             print(err["error"], file=sys.stderr)
