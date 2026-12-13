@@ -1,8 +1,11 @@
 """和会话之间的桥：数据照 A2A 1.0 的子集，传输倒过来，walkie 当服务端，会话用 `walkie next` 拉取。
 
-取的子集：Message（ROLE_USER / ROLE_AGENT，parts 只有 text）、Task（id、contextId、status、metadata）、
+取的子集：Message（ROLE_USER / ROLE_AGENT，parts 只有 text）、Task（id、contextId、status、history、metadata）、
 TaskStatusUpdateEvent。JSON 照 ProtoJSON：字段 camelCase，枚举是大写字符串。一通电话一个 contextId。
-walkie 自己只加三个 metadata 键：walkie/front、walkie/interruptedAt、walkie/title。
+walkie 自己只加三个 metadata 键：walkie/front、walkie/interruptedAt、walkie/title；外加一种行：call（接通、挂断）。
+
+前台接整通电话：要会话做事或拍板时，它自己写一段自足的话（Dispatch），开一个 Task 带上它，或者发给已有的 Task；
+用户的原话不再逐句交给会话。前台不可用时才把原话交过去（user_message）。
 
 只用标准库：CLI（walkie.cli）也引用这里的错误码。
 """
@@ -80,6 +83,14 @@ def text_message(role: str, text: str, context_id: str | None, **extra) -> dict:
     return m
 
 
+@dataclass(frozen=True)
+class Dispatch:
+    """前台写给会话的一件事。to：已有任务的编号（补充、改主意、取消、回答它的提问），或者新任务的标题。"""
+
+    to: str
+    text: str
+
+
 @dataclass(eq=False)
 class Task:
     id: str
@@ -89,6 +100,7 @@ class Task:
     started: float = field(default_factory=time.monotonic)
     timestamp: str = field(default_factory=now_iso)
     message: dict | None = None  # 最后一条状态文字（--say）
+    history: list[dict] = field(default_factory=list)  # 前台写给会话的话
 
     def a2a(self) -> dict:
         status = {"state": self.state, "timestamp": self.timestamp}
@@ -97,6 +109,8 @@ class Task:
         t = {"id": self.id, "status": status, "metadata": {"walkie/title": self.title}}
         if self.context_id:
             t["contextId"] = self.context_id
+        if self.history:
+            t["history"] = self.history
         return t
 
 
@@ -128,7 +142,7 @@ class Bridge:
     # 消息
 
     def user_message(self, text: str, front: dict) -> dict:
-        """用户说的一句话，连同前台怎么处理的，交给会话。"""
+        """用户的原话，连同前台怎么处理的，交给会话。只在前台没接上时用。"""
         extra = {"metadata": {"walkie/front": front}}
         asking = [t for t in self.tasks.values() if t.state == INPUT_REQUIRED]
         if len(asking) == 1:  # 照 A2A：带上 taskId 就是在继续这个任务；不止一个就由会话自己对上
@@ -142,6 +156,23 @@ class Bridge:
         if self.context_id is None:
             raise NotInCall("现在没在通话，不排队；等 walkie next 收到 connected 再说")
         return text_message("ROLE_AGENT", speakable(text), self.context_id)
+
+    def dispatch(self, d: Dispatch, front: dict) -> Task:
+        """前台写给会话的一件事：发给还没结束的那个任务，否则开个新任务。"""
+        task = self.tasks.get(d.to)
+        if task is not None and task.state not in TERMINAL:
+            m = text_message("ROLE_USER", d.text, self.context_id, taskId=task.id, metadata={"walkie/front": front})
+            task.history.append(m)
+            self._post({"message": m})
+            return task
+        # 已经结束的任务，接着做就是新任务，沿用标题；编号对不上的，标题从正文里取
+        title = task.title if task else (d.text if re.fullmatch(r"t-\d+", d.to) else d.to)
+        task = Task(f"t-{next(self._task_ids)}", _title(title), self.context_id)
+        task.history.append(text_message("ROLE_USER", d.text, self.context_id, taskId=task.id,
+                                         metadata={"walkie/front": front}))
+        self.tasks[task.id] = task
+        self._post({"task": task.a2a()})
+        return task
 
     def interrupted(self, message: dict, at: int) -> None:
         """会话的话念到第 at 个字时被用户打断：把原消息带上 walkie/interruptedAt 回给会话。"""
@@ -262,6 +293,15 @@ class Bridge:
             "tasks": [t.a2a() for t in self.tasks.values()],
             "agent": {"session": self.session, "waiting": self._waiting > 0, "pending": len(self._outbox)},
         }
+
+
+def _title(text: str) -> str:
+    """前台起的标题：取前 TITLE_MAX 个字；念不出来就用个泛称。"""
+    title = re.sub(r"\s+", " ", text).strip("【】 ")[:TITLE_MAX].strip()
+    try:
+        return speakable(title)
+    except Usage:
+        return "用户交代的事"
 
 
 def _ago(seconds: float) -> str:

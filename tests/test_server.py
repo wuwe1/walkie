@@ -225,24 +225,24 @@ def test_without_the_front_every_sentence_goes_to_the_session():
     asyncio.run(go())
 
 
-def test_every_sentence_reaches_the_session_marked_with_what_the_front_said():
-    """S6：每一句都送到会话；walkie/front 的 reply 就是前台交给 TTS 念的话。"""
-    replies = ["答你好，我在。", "转好，我让它看看。", "答"]
+def test_the_front_hands_the_session_tasks_not_the_raw_turns():
+    """前台答了的不交给会话；转的，会话收到的是前台写的 Task，不是原话。前台念的话都念了。"""
+    replies = ["答你好，我在。", "转好，我让它看看。\n【看 CI】用户想知道 CI 为什么挂了，看完告诉他。", "答"]
 
     async def go():
         async with deepseek(replies) as url, running(Front(url=url, key="k")) as (http, base, local):
             async with http.ws_connect(base.replace("http", "ws") + "/ws"):
-                await take(local)
+                [connected] = await take(local)
                 for text in ("喂", "帮我看看 CI", "嗯"):
                     await hear(text)
-                got = user_messages(await take_until(local, lambda e: len(user_messages([e])) and
-                                                     e["message"]["parts"][0]["text"] == "嗯"))
-                assert [m["parts"][0]["text"] for m in got] == ["喂", "帮我看看 CI", "嗯"]
-                assert [m["metadata"]["walkie/front"] for m in got] == [
-                    {"handled": "answered", "reply": "你好，我在。"},
-                    {"handled": "acked", "reply": "好，我让它看看。"},
-                    {"handled": "answered", "reply": ""},
-                ]
+                [event] = await take_until(local, lambda e: "task" in e)
+                task = event["task"]
+                assert task["contextId"] == connected["call"]["contextId"]
+                assert task["metadata"] == {"walkie/title": "看 CI"}
+                [request] = task["history"]
+                assert request["parts"] == [{"text": "用户想知道 CI 为什么挂了，看完告诉他。"}]
+                assert request["metadata"] == {"walkie/front": {"handled": "dispatched", "reply": "好，我让它看看。"}}
+                assert await take(local, 0.3) == []  # 原话一句也没交过去
                 await asyncio.sleep(0.3)
                 assert [s for s in FakeTTS.said if s != GREETING] == ["你好，我在。", "好，我让它看看。"]
 
@@ -337,13 +337,16 @@ def test_what_was_said_never_reaches_the_log():
     lines = []
     sink = logger.add(lambda m: lines.append(str(m)), level=server.LOG_LEVEL)
 
+    secrets = ("机密的一句话", "机密的回答", "机密的标题", "机密的请求", "机密的回话")
+    replies = ["转机密的回答。\n【机密的标题】机密的请求。"]
+
     async def go():
-        async with deepseek(["答机密的回答。"]) as url, running(Front(url=url, key="k")) as (http, base, local):
+        async with deepseek(replies) as url, running(Front(url=url, key="k")) as (http, base, local):
             async with http.ws_connect(base.replace("http", "ws") + "/ws") as ws:
                 await take(local)
                 await hear("机密的一句话")
                 assert await recv_message(ws) == {"heard": "机密的一句话"}
-                await take_until(local, lambda e: "message" in e)
+                await take_until(local, lambda e: "task" in e)
                 async with local.post("http://walkie/reply", data="机密的回话。".encode()) as r:
                     assert r.status == 200
                 await asyncio.sleep(0.3)
@@ -352,7 +355,7 @@ def test_what_was_said_never_reaches_the_log():
         asyncio.run(go())
     finally:
         logger.remove(sink)
-    assert lines and not any(s in l for l in lines for s in ("机密的一句话", "机密的回答", "机密的回话"))
+    assert lines and not any(s in l for l in lines for s in secrets)
 
 
 def test_speaking_never_needs_nltk(monkeypatch):

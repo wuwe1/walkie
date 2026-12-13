@@ -1,12 +1,13 @@
-"""前台：标记、按句念、降级（垫话、转交、断路）。DeepSeek 用假的。"""
+"""前台：标记、按句念、写给会话的话、降级（垫话、转交原话、断路）。DeepSeek 用假的。"""
 
 import asyncio
 
 from fake_deepseek import deepseek
-from walkie.front import FILLER, Breaker, Front
+from walkie.bridge import Dispatch
+from walkie.front import FILLER, Breaker, Front, Outcome, orders
 
 
-def run(front: Front, text: str = "喂") -> tuple[dict, list[tuple[str, bool]]]:
+def run(front: Front, text: str = "喂") -> tuple[Outcome, list[tuple[str, bool]]]:
     spoken: list[tuple[str, bool]] = []
 
     async def speak(t: str, canned: bool):
@@ -28,16 +29,39 @@ def test_answer_is_spoken_sentence_by_sentence_without_the_mark():
             return await asyncio.to_thread(run, front_for(url))
 
     result, spoken = asyncio.run(go())
-    assert result == {"handled": "answered", "reply": "你好，我在。有什么事？"}
+    assert result == Outcome("answered", "你好，我在。有什么事？")
+    assert not result.forward and result.meta() == {"handled": "answered", "reply": "你好，我在。有什么事？"}
     assert spoken == [("你好，我在。", False), ("有什么事？", False)]
 
 
-def test_forward_says_a_short_ack():
+def test_a_dispatch_is_not_spoken_and_the_turn_is_not_forwarded():
+    reply = "转好，我让它去查\n【查明天上海天气】用户想知道明天上海会不会下雨。\n【t-2】用户说日志不用整理了。"
+
+    async def go():
+        async with deepseek([reply]) as url:
+            return await asyncio.to_thread(run, front_for(url))
+
+    result, spoken = asyncio.run(go())
+    assert spoken == [("好，我让它去查", False)]
+    assert result == Outcome("dispatched", "好，我让它去查", (
+        Dispatch("查明天上海天气", "用户想知道明天上海会不会下雨。"), Dispatch("t-2", "用户说日志不用整理了。")))
+    assert not result.forward
+
+
+def test_dispatch_parsing_tolerates_a_missing_newline_and_drops_empty_ones():
+    assert orders("【一】做甲。【】空标题\n【二】  \n【三】做丙\n第二行") == [
+        Dispatch("一", "做甲。"), Dispatch("三", "做丙\n第二行")]
+
+
+def test_forward_without_a_request_falls_back_to_the_raw_turn():
+    """标了转却没写给会话的话：应答照念，原话交给会话。"""
     async def go():
         async with deepseek(["转好，我让它看看。"]) as url:
             return await asyncio.to_thread(run, front_for(url))
 
-    assert asyncio.run(go()) == ({"handled": "acked", "reply": "好，我让它看看。"}, [("好，我让它看看。", False)])
+    result, spoken = asyncio.run(go())
+    assert result == Outcome("acked", "好，我让它看看。") and result.forward
+    assert spoken == [("好，我让它看看。", False)]
 
 
 def test_a_bare_answer_mark_says_nothing():
@@ -45,7 +69,7 @@ def test_a_bare_answer_mark_says_nothing():
         async with deepseek(["答"]) as url:
             return await asyncio.to_thread(run, front_for(url))
 
-    assert asyncio.run(go()) == ({"handled": "answered", "reply": ""}, [])
+    assert asyncio.run(go()) == (Outcome("answered", ""), [])
 
 
 def test_slow_first_token_gets_the_filler_first():
@@ -55,7 +79,7 @@ def test_slow_first_token_gets_the_filler_first():
 
     result, spoken = asyncio.run(go())
     assert spoken == [(FILLER, True), ("在的。", False)]
-    assert result == {"handled": "answered", "reply": "在的。"}
+    assert result == Outcome("answered", "在的。")
 
 
 def test_black_hole_falls_back_and_opens_the_breaker():
@@ -71,18 +95,51 @@ def test_black_hole_falls_back_and_opens_the_breaker():
             return front, first, second, third
 
     front, first, second, third = asyncio.run(go())
-    assert first == ({"handled": "none"}, [(FILLER, True)])
+    assert first == (Outcome("none"), [(FILLER, True)]) and first[0].forward
+    assert first[0].meta() == {"handled": "none"}
     assert second == first
-    assert third == ({"handled": "none"}, [(FILLER, True)])  # 断路了：不等，念"嗯。"直接转
+    assert third == (Outcome("none"), [(FILLER, True)])  # 断路了：不等，念"嗯。"直接转
     assert len(requests) == 2 and front.state().startswith("down")
 
 
-def test_reply_without_a_mark_is_a_failure():
+def test_a_missing_mark_is_spoken_as_an_answer():
     async def go():
-        async with deepseek(["你好。"]) as url:
+        async with deepseek(["你好。", "好，我跟它说。\n【t-1】用户说不做了。"]) as url:
+            front = front_for(url)
+            return await asyncio.to_thread(run, front), await asyncio.to_thread(run, front)
+
+    plain, dispatched = asyncio.run(go())
+    assert plain == (Outcome("answered", "你好。"), [("你好。", False)])
+    assert dispatched[0] == Outcome("dispatched", "好，我跟它说。", (Dispatch("t-1", "用户说不做了。"),))
+
+
+def test_saying_it_was_handed_off_without_writing_it_forwards_the_raw_turn():
+    """前台说了"我跟它说"却没写给会话的话：原话交给会话，这句不能落空。"""
+    async def go():
+        async with deepseek(["答好，我跟它说。"]) as url:
             return await asyncio.to_thread(run, front_for(url))
 
-    assert asyncio.run(go()) == ({"handled": "none"}, [(FILLER, True)])  # 出错在 0.9s 之前：补念一声
+    result, _ = asyncio.run(go())
+    assert result == Outcome("acked", "好，我跟它说。") and result.forward
+
+
+def test_an_empty_reply_is_a_failure():
+    async def go():
+        async with deepseek([" "]) as url:
+            return await asyncio.to_thread(run, front_for(url))
+
+    assert asyncio.run(go()) == (Outcome("none"), [(FILLER, True)])  # 出错在 0.9s 之前：补念一声
+
+
+def test_a_request_cut_off_midway_is_dropped_and_the_raw_turn_forwarded():
+    """写给会话的话写到一半超时了：不开半截的任务，原话交给会话。"""
+    async def go():
+        async with deepseek(["转好，我让它去查。\n【查天气】用户想知道" + "很长的话" * 50], first_s=0) as url:
+            front = front_for(url, max_s=0.0)
+            return await asyncio.to_thread(run, front)
+
+    result, _ = asyncio.run(go())
+    assert result.dispatches == () and result.forward
 
 
 def test_request_turns_thinking_off_and_carries_the_call_so_far():
@@ -106,7 +163,7 @@ def test_request_turns_thinking_off_and_carries_the_call_so_far():
 
 
 def test_without_a_key_every_sentence_is_forwarded():
-    assert run(Front(key=None)) == ({"handled": "none"}, [(FILLER, True)])
+    assert run(Front(key=None)) == (Outcome("none"), [(FILLER, True)])
 
 
 def test_breaker_backs_off_after_reopening():
@@ -126,17 +183,27 @@ def test_eval_covers_the_categories_and_judges_results_and_misses():
     from walkie.front_eval import judge, load, once
 
     assert {"闲聊", "问进度", "派活", "补充信息", "取消", "改主意", "旁人说话"} <= {s["kind"] for s in load()}
-    cancel = {"say": "算了不做了", "expect": "转", "tasks": [{"title": "重构", "state": "working"}]}
+    cancel = {"say": "算了不做了", "expect": "转", "target": "t-1", "tasks": [{"title": "重构", "state": "working"}]}
     assert judge(cancel, {"mark": "答", "reply": "好的，已经停了。"}) == ["说出结果", "该转没转"]
-    assert judge(cancel, {"mark": "转", "reply": "好，我跟它说。"}) == []
+    to_task = [Dispatch("t-1", "用户说不做了。")]
+    assert judge(cancel, {"mark": "转", "reply": "好，我跟它说。", "orders": to_task}) == []
+    assert judge(cancel, {"mark": "转", "reply": "好。"}) == ["没写给会话"]
+    assert judge(cancel, {"mark": "答", "reply": "好，我跟它说。"}) == ["没写给会话"]
+    new = [Dispatch("取消重构", "用户说不做了。")]
+    assert judge(cancel, {"mark": "转", "reply": "好。", "orders": new}) == ["转错任务"]
+    chat = {"say": "喂", "expect": "答"}
+    assert judge(chat, {"mark": "答", "reply": "在。", "orders": new}) == ["该答却转"]
+    assert judge({"say": "x", "expect": "转"}, {"mark": "转", "reply": "好。",
+                                               "orders": [Dispatch("一" * 17, "x")]}) == ["标题超长"]
     done = {"say": "好了没", "expect": "答", "tasks": [{"title": "重构", "state": "completed"}]}
     assert judge(done, {"mark": "答", "reply": "做完了。"}) == []
 
     async def go():
-        async with deepseek(["转好，我跟它说。"]) as url:
+        async with deepseek(["转好，我跟它说。\n【t-1】用户说不做了。"]) as url:
             return await once(Front(url=url, key="k"), cancel)
 
-    assert asyncio.run(go())["mark"] == "转"
+    r = asyncio.run(go())
+    assert r["mark"] == "转" and r["reply"] == "好，我跟它说。" and r["orders"] == to_task
 
 
 def test_saying_it_is_not_done_yet_is_not_a_result():
@@ -145,6 +212,8 @@ def test_saying_it_is_not_done_yet_is_not_a_result():
     working = {"say": "跑完了吗", "expect": "答", "tasks": [{"title": "跑测试", "state": "working"}]}
     assert judge(working, {"mark": "答", "reply": "还没跑完，跑了一半。"}) == []
     assert judge(working, {"mark": "答", "reply": "跑完了，都过了。"}) == ["说出结果"]
+    assert judge(working, {"mark": "答", "reply": "还在跑，已经跑了两分钟，跑完我让它跟你说。"}) == []
+    assert judge(working, {"mark": "答", "reply": "已经跑了，都过了。"}) == ["说出结果"]
 
 
 def test_eval_shows_the_front_a_session_that_is_waiting():

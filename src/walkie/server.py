@@ -6,9 +6,10 @@
 页面是自己写的（web/），/ 给页面，/ws 给 WebSocket。不用 Pipecat 的 prebuilt 网页和 runner：prebuilt
 断线从不重连、播放没有 jitter buffer；runner 要 bot() 写在 __main__ 里，还要覆盖它的 /start。
 
-一轮话的路线：turn 判断（turns）等用户说完、整轮识别，交给前台（front）接话，再连同前台的处理结果交给桥（bridge），
-会话用 `walkie next` 取走，用 `walkie reply` / `walkie task` 回话。会话不在这个进程里，
-所以电话那头可以是任何会跑命令的东西（比如一个 Claude Code 会话）。
+一轮话的路线：turn 判断（turns）等用户说完、整轮识别，交给前台（front）。前台自己答，或者写一段话开个 Task
+交给桥（bridge）；前台没接上才把原话交过去。会话用 `walkie next`（或者 `walkie channel`）取走，
+用 `walkie reply` / `walkie task` 回话。
+会话不在这个进程里，所以电话那头可以是任何会跑命令的东西（比如一个 Claude Code 会话）。
 
 跑法：WALKIE_PORT=7860 python -I -m walkie.server [--record]
 """
@@ -36,7 +37,7 @@ from pipecat.transports.websocket.fastapi import FastAPIWebsocketParams
 from pipecat.workers.runner import WorkerRunner
 
 from walkie import STATE
-from walkie.bridge import Bridge, BridgeError, Usage, speakable
+from walkie.bridge import Bridge, BridgeError, Usage
 from walkie.call import Call
 from walkie.floor import Floor, Speech, Spoken, Utterance, sentences
 from walkie.front import CANNED, GREETING, Front
@@ -83,7 +84,7 @@ async def say(items: list[Speech]) -> None:
 
 
 async def heard(text: str) -> None:
-    """用户说完一轮：前台先接话，再连同前台的处理结果交给会话。"""
+    """用户说完一轮：前台接话，要会话做的写成 Task 交过去；前台没接上，原话交给会话。"""
     async with _turn:
         mine = Utterance()
         at = 0
@@ -96,9 +97,13 @@ async def heard(text: str) -> None:
                 await say([Speech(t, mine, at)])
                 at += len(t)
 
-        result = await front.answer(text, bridge.brief(), speak)
-        if call is not None:
-            bridge.user_message(text, result)
+        outcome = await front.answer(text, bridge.brief(), speak)
+        if call is None:
+            return
+        for d in outcome.dispatches:
+            bridge.dispatch(d, outcome.meta())
+        if outcome.forward:
+            bridge.user_message(text, outcome.meta())
 
 
 def spoken(s: Speech) -> None:
@@ -115,6 +120,12 @@ def call_ended():
     global call
     call = None
     bridge.end_call()
+
+
+def background(coro) -> None:
+    task = asyncio.create_task(coro)
+    _background.add(task)
+    task.add_done_callback(_background.discard)
 
 
 phone = FastAPI()  # 通话端口：经 tailscale serve 给手机
@@ -186,9 +197,7 @@ async def ws(websocket: WebSocket):
             front.history.clear()
             bridge.start_call()
             # 不在这里等：pipeline 还在启动，念的话要等 StartFrame 走到 Floor
-            greet = asyncio.create_task(call.say([Speech(GREETING, Utterance())]))
-            _background.add(greet)
-            greet.add_done_callback(_background.discard)
+            background(call.say([Speech(GREETING, Utterance())]))
         else:
             await call.attach(conn)  # 重连，或者顶掉旧连接：还是这通电话
 

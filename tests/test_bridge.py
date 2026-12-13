@@ -4,7 +4,7 @@ import asyncio
 
 import pytest
 
-from walkie.bridge import BadTransition, Bridge, NoSuchTask, NotInCall, Superseded, Usage, speakable
+from walkie.bridge import BadTransition, Bridge, Dispatch, NoSuchTask, NotInCall, Superseded, Usage, speakable
 from walkie.floor import Utterance, sentences
 
 
@@ -73,6 +73,53 @@ def test_say_outside_a_call_changes_nothing():
     assert task.state == "TASK_STATE_WORKING"
     with pytest.raises(NotInCall):
         b.agent_message("你好。")
+
+
+def test_a_dispatch_opens_a_task_carrying_the_request():
+    async def go():
+        b = bridge_in_call()
+        await b.take(0)
+        front = {"handled": "dispatched", "reply": "好，我让它去查。"}
+        task = b.dispatch(Dispatch("查明天上海天气", "用户想知道明天上海会不会下雨。"), front)
+        [event] = await b.take(0)
+        t = event["task"]
+        assert t["id"] == task.id and t["contextId"] == b.context_id
+        assert t["status"]["state"] == "TASK_STATE_WORKING" and t["metadata"] == {"walkie/title": "查明天上海天气"}
+        [m] = t["history"]
+        assert m["role"] == "ROLE_USER" and m["taskId"] == task.id
+        assert m["parts"] == [{"text": "用户想知道明天上海会不会下雨。"}] and m["metadata"] == {"walkie/front": front}
+
+    asyncio.run(go())
+
+
+def test_a_dispatch_to_an_open_task_is_a_message_on_it():
+    async def go():
+        b = bridge_in_call()
+        task, _ = b.new_task("部署预发")
+        await b.take(0)
+        assert b.dispatch(Dispatch(task.id, "用户说部署前先跑数据库迁移。"), {"handled": "dispatched"}) is task
+        [event] = await b.take(0)
+        assert event["message"]["taskId"] == task.id and event["message"]["role"] == "ROLE_USER"
+        assert task.a2a()["history"] == [event["message"]]
+
+    asyncio.run(go())
+
+
+def test_a_dispatch_to_a_finished_or_unknown_task_opens_a_new_one():
+    b = bridge_in_call()
+    done, _ = b.new_task("改样式")
+    b.update_task(done.id, "completed")
+    again = b.dispatch(Dispatch(done.id, "用户想再改深一点。"), {})
+    assert again is not done and again.title == "改样式" and again.state == "TASK_STATE_WORKING"
+    ghost = b.dispatch(Dispatch("t-99", "用户要把日志整理成表格发给他看一下。"), {})
+    assert ghost.id != "t-99" and ghost.title == "用户要把日志整理成表格发给他看一下"[:16]
+
+
+def test_front_titles_are_cut_to_length_and_kept_speakable():
+    b = bridge_in_call()
+    long = b.dispatch(Dispatch("把登录页和注册页的按钮全部改成绿色的", "x"), {})
+    assert len(long.title) == 16
+    assert b.dispatch(Dispatch("看 `main.py`", "x"), {}).title == "用户交代的事"
 
 
 def test_the_answer_to_the_only_open_question_carries_its_task_id():
