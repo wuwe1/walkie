@@ -15,6 +15,8 @@
 
 `nix develop -c bin/walkie setup` 装依赖，`bin/walkie serve` 起服务，手机打开 `https://<本机>.ts.net/`。其余子命令见 `bin/walkie`。要 Apple Silicon（MLX）。
 
+也可以不用 Safari，用 `ios/` 里的原生 App 打（协议同一个，锁屏、切走不断，接 CallKit）：`cd ios && nix develop .. -c xcodegen` 生成工程，签名照 `ios/Local.xcconfig.example` 填。
+
 ## 为什么这样做
 
 - **声音走 WebSocket，不用 WebRTC。** 手机上的 tailscale 如果跑在别的 VPN 里，Safari 的 ICE 候选里就没有 tailnet 地址，WebRTC 连不上。音频改走打开网页的那条 HTTPS，页面打得开就通得上。
