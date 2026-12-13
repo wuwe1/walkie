@@ -47,12 +47,12 @@ def run(capsys, *argv) -> tuple[int, list[dict], str]:
 
 
 def test_exit_codes(agent, capsys):
-    assert run(capsys, "reply", "你好。")[0] == 5  # 不在通话中
+    code, [said], _ = run(capsys, "reply", "你好。")
+    assert code == 0 and said["held"] is True  # 不在通话中：留到下次接通先说
     code, [task], _ = run(capsys, "task", "new", "改配置")
     assert code == 0 and task["task"]["status"]["state"] == "TASK_STATE_WORKING"
     tid = task["task"]["id"]
     assert run(capsys, "task", tid, "--state", "done")[0] == 2
-    assert run(capsys, "task", tid, "--state", "completed", "--say", "好了。")[0] == 5  # 念不出去
     assert run(capsys, "task", "t-99", "--state", "working")[0] == 4
     code, [event], _ = run(capsys, "task", tid, "--state", "canceled")
     assert code == 0 and event["statusUpdate"]["status"]["state"] == "TASK_STATE_CANCELED"

@@ -55,6 +55,7 @@ async def running(front: Front | None = None, recorder: Recorder | None = None):
     server.front = front or Front(key=None)
     server._turn = asyncio.Lock()
     server.call = None
+    server.held = []
     server.voice = "test"
     server.GRACE_S = GRACE
     server.Qwen3TTSService = FakeTTS
@@ -255,17 +256,35 @@ def test_reply_is_spoken_verbatim():
 
     async def go():
         async with running() as (http, base, local):
-            async with local.post("http://walkie/reply", data=text.encode()) as r:
-                assert r.status == 409 and (await r.json())["exit"] == 5  # 不在通话中，不排队
             async with http.ws_connect(base.replace("http", "ws") + "/ws"):
                 await take(local)
                 async with local.post("http://walkie/reply", data=text.encode()) as r:
-                    m = (await r.json())["message"]
-                assert m["role"] == "ROLE_AGENT" and m["parts"] == [{"text": text}]
+                    body = await r.json()
+                m = body["message"]
+                assert m["role"] == "ROLE_AGENT" and m["parts"] == [{"text": text}] and "held" not in body
                 await asyncio.sleep(0.5)
                 said = [s for s in FakeTTS.said if s != GREETING]
                 assert said == ["看了，手机只能连三台。", "端口是 22 和 443！", "其余的都关了"]
                 assert "".join(said) == text
+
+    asyncio.run(go())
+
+
+def test_what_the_session_says_after_hangup_is_said_first_on_the_next_call():
+    async def go():
+        async with running() as (http, base, local):
+            async with local.post("http://walkie/task", json={"title": "跑测试"}) as r:
+                task = (await r.json())["task"]
+            async with local.post("http://walkie/reply", data="测试在跑。".encode()) as r:
+                assert r.status == 200 and (await r.json())["held"] is True
+            async with local.post(f"http://walkie/task/{task['id']}",
+                                  json={"state": "completed", "say": "测试都过了。"}) as r:
+                assert (await r.json())["held"] is True
+            assert (await server.status())["held"] == 2
+            async with http.ws_connect(base.replace("http", "ws") + "/ws") as ws:
+                said = [(await recv_message(ws, skip=()))["say"] for _ in range(3)]
+                assert said == [GREETING, "测试在跑。", "测试都过了。"]
+            assert (await server.status())["held"] == 0
 
     asyncio.run(go())
 
@@ -337,7 +356,7 @@ def test_what_was_said_never_reaches_the_log():
     lines = []
     sink = logger.add(lambda m: lines.append(str(m)), level=server.LOG_LEVEL)
 
-    secrets = ("机密的一句话", "机密的回答", "机密的标题", "机密的请求", "机密的回话")
+    secrets = ("机密的一句话", "机密的回答", "机密的标题", "机密的请求", "机密的回话", "机密的留言")
     replies = ["转机密的回答。\n【机密的标题】机密的请求。"]
 
     async def go():
@@ -350,6 +369,10 @@ def test_what_was_said_never_reaches_the_log():
                 async with local.post("http://walkie/reply", data="机密的回话。".encode()) as r:
                     assert r.status == 200
                 await asyncio.sleep(0.3)
+                await ws.send_bytes(message({"hangup": True}))
+                await take_until(local, lambda e: e.get("call", {}).get("state") == "ended")
+            async with local.post("http://walkie/reply", data="机密的留言。".encode()) as r:
+                assert r.status == 200
 
     try:
         asyncio.run(go())

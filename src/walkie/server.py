@@ -8,7 +8,7 @@
 
 一轮话的路线：turn 判断（turns）等用户说完、整轮识别，交给前台（front）。前台自己答，或者写一段话开个 Task
 交给桥（bridge）；前台没接上才把原话交过去。会话用 `walkie next`（或者 `walkie channel`）取走，
-用 `walkie reply` / `walkie task` 回话。
+用 `walkie reply` / `walkie task` 回话：在通话中就念，挂断了就留到下次接通先说。
 会话不在这个进程里，所以电话那头可以是任何会跑命令的东西（比如一个 Claude Code 会话）。
 
 跑法：WALKIE_PORT=7860 python -I -m walkie.server [--record]
@@ -60,6 +60,7 @@ voice = ""  # 下一通电话也沿用；重启服务回到 WALKIE_VOICE
 bridge = Bridge()
 front = Front(key=os.environ.get("DEEPSEEK_API_KEY"))
 call: Call | None = None  # 同一时间只有一通电话
+held: list[Speech] = []  # 挂断以后会话说的话：下次接通，问候完先说
 _turn = asyncio.Lock()  # 一轮一轮来：前台的回复和交给会话的顺序都跟用户说的顺序一致
 _background: set[asyncio.Task] = set()
 
@@ -78,9 +79,13 @@ class PipelineConnection:
         await self.worker.cancel()
 
 
-async def say(items: list[Speech]) -> None:
+async def say(items: list[Speech]) -> bool:
+    """念给手机那边听，返回是不是在通话中。挂断了的话，会话说的留到下次接通先说，前台说的丢掉。"""
     if call is not None:
         await call.say(items)  # 手机正在重连就先攒着，接回来再念
+        return True
+    held.extend(s for s in items if s.utterance.message is not None)
+    return False
 
 
 async def heard(text: str) -> None:
@@ -196,8 +201,10 @@ async def ws(websocket: WebSocket):
             call = Call(conn, grace_s=GRACE_S, on_end=call_ended)
             front.history.clear()
             bridge.start_call()
-            # 不在这里等：pipeline 还在启动，念的话要等 StartFrame 走到 Floor
-            background(call.say([Speech(GREETING, Utterance())]))
+            # 问候完先说挂断以后会话留的话。不在这里等：pipeline 还在启动，念的话要等 StartFrame 走到 Floor
+            greet = [Speech(GREETING, Utterance()), *held]
+            held.clear()
+            background(call.say(greet))
         else:
             await call.attach(conn)  # 重连，或者顶掉旧连接：还是这通电话
 
@@ -234,34 +241,35 @@ async def next_(request: Request, timeout: float = 600):
     return PlainTextResponse("".join(json.dumps(e, ensure_ascii=False) + "\n" for e in got))
 
 
+async def say_message(message: dict) -> dict:
+    """原样念会话的一条 Message：只按句切开，一个字不改。挂断了就留到下次接通先说，返回里带 held。"""
+    live = await say(sentences(message["parts"][0]["text"], Utterance(message)))
+    return {} if live else {"held": True}
+
+
 @agent.post("/reply")
 async def reply(request: Request):
-    """原样念：只按句切开，一个字不改。"""
     message = bridge.agent_message(await text_body(request))
-    await say(sentences(message["parts"][0]["text"], Utterance(message)))
-    return {"message": message}
+    return {"message": message, **await say_message(message)}
 
 
-async def say_for_task(event: dict) -> None:
+async def say_for_task(event: dict) -> dict:
     status = event["statusUpdate"]["status"]
-    if "message" in status:
-        await say(sentences(status["message"]["parts"][0]["text"], Utterance(status["message"])))
+    return await say_message(status["message"]) if "message" in status else {}
 
 
 @agent.post("/task")
 async def task_new(request: Request):
     body = await request.json()
     task, event = bridge.new_task(body.get("title", ""), body.get("say"))
-    await say_for_task(event)
-    return {"task": task.a2a()}
+    return {"task": task.a2a(), **await say_for_task(event)}
 
 
 @agent.post("/task/{task_id}")
 async def task_update(task_id: str, request: Request):
     body = await request.json()
     event = bridge.update_task(task_id, body.get("state", ""), body.get("say"))
-    await say_for_task(event)
-    return event
+    return {**event, **await say_for_task(event)}
 
 
 @agent.post("/voice")
@@ -288,7 +296,8 @@ async def status():
             "state": "reconnecting" if call.reconnecting else "connected",
             "muted": call.muted,
         }
-    return {"call": state, **bridge.status(), "front": front.state(), "voice": voice, "voices": voices()}
+    return {"call": state, **bridge.status(), "held": len({id(s.utterance) for s in held}),
+            "front": front.state(), "voice": voice, "voices": voices()}
 
 
 # 通话内容不落盘（录音模式除外）：pipecat 在 DEBUG 级会把要念的句子打进日志，所以只留 INFO 以上

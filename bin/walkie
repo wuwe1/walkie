@@ -44,9 +44,9 @@ case "$1" in
   front-eval [--runs 次数]  前台的离线评测（要 DeepSeek key）
   test         跑测试（在 nix develop 里跑）
   next [--timeout 秒]   等用户的话（A2A Message，每行一个 JSON）
-  reply <文字>          原样念给用户听
+  reply <文字>          原样念给用户听；挂断了就留到下次接通先说
   task new <标题> [--say 文字]、task <id> --state 状态 [--say 文字]   开任务、报状态
   status       通话、任务、当前音色和可选音色
   voice <音色>  换音色，通话中立刻生效
-退出码：2 用法错，3 状态不能这样改，4 没有这个任务，5 不在通话中，6 next 被另一个会话顶掉了" >&2; exit 2 ;;
+退出码：2 用法错，3 状态不能这样改，4 没有这个任务，5 walkie 没在跑，6 next 被另一个会话顶掉了" >&2; exit 2 ;;
 esac

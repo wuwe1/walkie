@@ -4,7 +4,7 @@ import asyncio
 
 import pytest
 
-from walkie.bridge import BadTransition, Bridge, Dispatch, NoSuchTask, NotInCall, Superseded, Usage, speakable
+from walkie.bridge import BadTransition, Bridge, Dispatch, NoSuchTask, Superseded, Usage, speakable
 from walkie.floor import Utterance, sentences
 
 
@@ -64,15 +64,15 @@ def test_title_is_short_and_speakable():
         b.new_task("`fix`")
 
 
-def test_say_outside_a_call_changes_nothing():
+def test_the_session_can_speak_after_the_call_ended():
+    """挂断了也收下会话的话（留到下次接通先说，见 server），只是不带 contextId。"""
     b = Bridge()
-    task, _ = b.new_task("改配置")  # 不念的话，不在通话中也能开
-    with pytest.raises(NotInCall) as e:
-        b.update_task(task.id, "completed", say="好了。")
-    assert e.value.exit == 5
-    assert task.state == "TASK_STATE_WORKING"
-    with pytest.raises(NotInCall):
-        b.agent_message("你好。")
+    task, _ = b.new_task("改配置")
+    ev = b.update_task(task.id, "completed", say="好了。")["statusUpdate"]
+    assert ev["status"]["message"]["parts"] == [{"text": "好了。"}] and "contextId" not in ev["status"]["message"]
+    assert "contextId" not in b.agent_message("你好。")
+    with pytest.raises(Usage):
+        b.agent_message("看 `x`")  # 硬闸照旧
 
 
 def test_a_dispatch_opens_a_task_carrying_the_request():

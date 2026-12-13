@@ -39,10 +39,6 @@ class NoSuchTask(BridgeError):
     exit, status = 4, 404
 
 
-class NotInCall(BridgeError):
-    exit, status = 5, 409
-
-
 class Superseded(BridgeError):
     exit, status = 6, 409
 
@@ -152,9 +148,7 @@ class Bridge:
         return m
 
     def agent_message(self, text: str) -> dict:
-        """会话要说的一句话（walkie reply）。只记下来、回给会话，不再发回给它。"""
-        if self.context_id is None:
-            raise NotInCall("现在没在通话，不排队；等 walkie next 收到 connected 再说")
+        """会话要说的一句话（walkie reply）。只回给会话，不再发回给它；挂断了也收下，下次接通先说。"""
         return text_message("ROLE_AGENT", speakable(text), self.context_id)
 
     def dispatch(self, d: Dispatch, front: dict) -> Task:
@@ -187,7 +181,7 @@ class Bridge:
         if len(title) > TITLE_MAX:
             raise Usage(f"标题最多 {TITLE_MAX} 个字，前台报进度时念它")
         speakable(title)
-        said = self._say(say)
+        said = None if say is None else speakable(say)
         task = Task(f"t-{next(self._task_ids)}", title, self.context_id)
         self.tasks[task.id] = task
         return task, self._status(task, WORKING, said)
@@ -204,16 +198,8 @@ class Bridge:
             raise NoSuchTask(f"没有任务 {task_id}（walkie 重启过的话，任务就没了）；walkie status 列出现有的")
         if task.state in TERMINAL:
             raise BadTransition(f"{task_id} 已经是 {task.state}，终态不能再改；要接着做就开个新任务")
-        said = self._say(say)
+        said = None if say is None else speakable(say)
         return self._status(task, state, said)
-
-    def _say(self, say: str | None) -> str | None:
-        if say is None:
-            return None
-        speakable(say)
-        if self.context_id is None:
-            raise NotInCall("现在没在通话，--say 念不出去；不带 --say 再试")
-        return say
 
     def _status(self, task: Task, state: str, say: str | None) -> dict:
         task.state, task.timestamp = state, now_iso()
