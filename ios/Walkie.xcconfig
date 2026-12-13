@@ -1,0 +1,4 @@
+// 默认值够在模拟器上编和跑测试。装到真机要签名：照 Local.xcconfig.example 抄一份 Local.xcconfig（不进仓库）填上
+WALKIE_BUNDLE_PREFIX = org.example
+DEVELOPMENT_TEAM =
+#include? "Local.xcconfig"

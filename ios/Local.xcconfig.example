@@ -1,0 +1,6 @@
+// 抄成 Local.xcconfig（已在 .gitignore 里）再填。
+// Team ID：`security find-identity -v -p codesigning` 找到 Apple Development 那张证书，
+// 它的 OU 就是（`security find-certificate -c "<证书名>" -p | openssl x509 -noout -subject`）
+DEVELOPMENT_TEAM = XXXXXXXXXX
+// bundle id 前缀：全世界唯一的反向域名，App 的 bundle id 是 <前缀>.walkie
+WALKIE_BUNDLE_PREFIX = com.example.yourname

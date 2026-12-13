@@ -1,0 +1,76 @@
+# XcodeGen 的工程定义：.xcodeproj 由它生成，不进仓库。`nix develop -c xcodegen`（在 ios/ 里）
+name: Walkie
+options:
+  deploymentTarget:
+    iOS: "17.0"
+  createIntermediateGroups: true
+# 签名用的 Team ID 和 bundle id 前缀在不进仓库的 Local.xcconfig 里，Walkie.xcconfig 把它 include 进来
+configFiles:
+  Debug: Walkie.xcconfig
+  Release: Walkie.xcconfig
+settings:
+  base:
+    SWIFT_VERSION: "6.0"
+    CODE_SIGN_STYLE: Automatic
+    TARGETED_DEVICE_FAMILY: "1"
+targets:
+  Walkie:
+    type: application
+    platform: iOS
+    sources: [Walkie]
+    info:
+      path: Walkie/Info.plist
+      properties:
+        CFBundleDisplayName: walkie
+        CFBundleShortVersionString: "0.1.0"
+        CFBundleVersion: "1"
+        UILaunchScreen: {}
+        UISupportedInterfaceOrientations: [UIInterfaceOrientationPortrait]
+        UIRequiresFullScreen: true # 只竖屏
+        UIApplicationSceneManifest:
+          UIApplicationSupportsMultipleScenes: false
+        # 锁屏、切走以后声音不断
+        UIBackgroundModes: [audio]
+        NSMicrophoneUsageDescription: 打电话时把你的声音传给电脑上的 walkie。
+        ITSAppUsesNonExemptEncryption: false
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: $(WALKIE_BUNDLE_PREFIX).walkie
+  WalkieTests:
+    type: bundle.unit-test
+    platform: iOS
+    sources:
+      - WalkieTests
+      # 和 Python、Node 测试同一份字节
+      - path: ../tests/protobuf_vectors.json
+        buildPhase: resources
+    dependencies:
+      - target: Walkie
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: $(WALKIE_BUNDLE_PREFIX).walkie.tests
+        GENERATE_INFOPLIST_FILE: YES
+  WalkieUITests:
+    type: bundle.ui-testing
+    platform: iOS
+    sources: [WalkieUITests]
+    dependencies:
+      - target: Walkie
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: $(WALKIE_BUNDLE_PREFIX).walkie.uitests
+        GENERATE_INFOPLIST_FILE: YES
+schemes:
+  Walkie:
+    build:
+      targets:
+        Walkie: all
+    test:
+      targets: [WalkieTests]
+  # 对着另起的测试服务端打一通真电话，见 WalkieUITests/CallE2ETests.swift
+  WalkieE2E:
+    build:
+      targets:
+        Walkie: all
+    test:
+      targets: [WalkieUITests]
