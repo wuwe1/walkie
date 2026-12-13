@@ -1,11 +1,12 @@
 // 一通电话的状态和规矩，和通话页的 call.js 一样：
 // - 指示都来自真实的信号：听 / 说是麦克风、播放的音量（RMS 门限），想是服务端发来 heard 到 walkie 出声，链路是连接和心跳。
-//   转写是服务端发来的 heard（听到的）和 say（要念的），只留最近 3 句，只在内存里。
+//   转写是服务端发来的 heard（听到的）和 say（要念的），只留最近 3 句，只在内存里。任务列表是服务端发来的 tasks，整个替换。
 // - 断了就重连，不限次数，退避 min(0.5s·1.6^n, 5s) 加抖动；网络回来、回到前台时立刻重拨。
 //   服务端断线后等 15s（宽限期），这期间连上还是同一通电话。
 // - 心跳：每 2s 发一个 ping，6s 什么都没收到就当连接死了，换一条重连。
 // - 静音：麦克风的帧根本不发出去，同时告诉服务端一声。
 // - 挂断：先告诉服务端再关连接，不然服务端要等宽限期过了才算挂断。
+// - 扬声器：默认外放（和网页一样），可以切回听筒；接了耳机、蓝牙时跟着系统的路由。
 // 和网页不同的是声音：CallKit 报一通系统电话，锁屏、切走都不断；CallKit 用不了就只靠后台音频。
 import AVFAudio
 import Network
@@ -29,8 +30,7 @@ final class Phone {
     static let voiceRMS: Float = 0.02 // 指示用的音量门限（满幅是 1），和页面一样是估的起点
     static let playRMS: Float = 0.01
     static let lingerS = 0.4 // 字和字之间的停顿不让指示闪
-    static let paintS = 0.1 // 电平表每 0.1 秒走一格
-    static let bars = 32
+    static let tickS = 0.1 // 每 0.1 秒看一次谁在出声
     static let logLines = 3
     static let useCallKitKey = "useCallKit"
 
@@ -47,11 +47,9 @@ final class Phone {
     private(set) var thinkingSince: Date? // 服务端听完一句的时刻；walkie 出声就清零
     private(set) var lines: [Line] = []
     private(set) var recording = false // 服务端在录音模式（walkie serve --record），这一通里一直亮着
-    private(set) var levels = [Double](repeating: 0, count: Phone.bars)
-    private(set) var micRMS: Float = 0
-    private(set) var outRMS: Float = 0
-    private(set) var ticks = 0
-    private(set) var note = "" // 顶栏右边的小字：降级、出错
+    private(set) var tasks: [TaskItem] = [] // 服务端最近一次发来的任务列表
+    private(set) var speaker = true // 外放
+    private(set) var note = "" // 状态下面的小字：降级、出错
 
     @ObservationIgnored private let log = Logger(subsystem: "walkie", category: "call")
     @ObservationIgnored private let uplink = Uplink()
@@ -63,11 +61,12 @@ final class Phone {
     @ObservationIgnored private var retry: Task<Void, Never>?
     @ObservationIgnored private var dialing: Task<Void, Never>?
     @ObservationIgnored private var heartbeat: Timer?
-    @ObservationIgnored private var meter: Timer?
+    @ObservationIgnored private var ticker: Timer?
     @ObservationIgnored private var heardAt = Date.distantPast
     @ObservationIgnored private var saidAt = Date.distantPast
     @ObservationIgnored private var lineID = 0
     @ObservationIgnored private let path = NWPathMonitor()
+    @ObservationIgnored private var routeObserver: NSObjectProtocol?
 
     init() {
         path.pathUpdateHandler = { [weak self] p in
@@ -75,9 +74,34 @@ final class Phone {
             Task { @MainActor in self?.redialNow() }
         }
         path.start(queue: .main)
+        // 插拔耳机、连上蓝牙：扬声器键跟着真实的路由
+        routeObserver = NotificationCenter.default.addObserver(forName: AVAudioSession.routeChangeNotification, object: nil, queue: .main) { [weak self] note in
+            let reason = (note.userInfo?[AVAudioSessionRouteChangeReasonKey] as? UInt).flatMap(AVAudioSession.RouteChangeReason.init)
+            guard reason == .newDeviceAvailable || reason == .oldDeviceUnavailable else { return }
+            MainActor.assumeIsolated { if self?.audioOn == true { self?.speaker = AudioIO.speakerOn } }
+        }
     }
 
     var inCall: Bool { phase == .dialing || phase == .live || phase == .reconnecting }
+
+    /// 界面上显示的状态。
+    var status: CallStatus { Self.status(phase: phase, sound: sound, muted: muted, thinking: thinkingSince != nil) }
+
+    /// 用户一开口就会打断 walkie，所以"在听"优先；没人出声、也不在等回话，就是在听。
+    nonisolated static func status(phase: Phase, sound: Sound, muted: Bool, thinking: Bool) -> CallStatus {
+        switch phase {
+        case .idle: .idle
+        case .dialing: .connecting
+        case .reconnecting: .reconnecting
+        case .ended: .ended
+        case .live:
+            if sound == .listening { .listening }
+            else if sound == .speaking { .speaking }
+            else if muted { .muted }
+            else if thinking { .thinking }
+            else { .listening }
+        }
+    }
 
     // MARK: 按键
 
@@ -98,12 +122,14 @@ final class Phone {
         rtt = nil
         thinkingSince = nil
         lines = []
+        tasks = []
+        speaker = true
         recording = false
         failure = nil
         note = ""
         attempt = 0
         phase = .dialing
-        startMeter()
+        startTicker()
 
         // 只有真被拒了才说是权限问题；设音频会话出错按原样报（issue #5）
         if !(await AVAudioApplication.requestRecordPermission()) {
@@ -130,6 +156,15 @@ final class Phone {
     func toggleMute() {
         setMuted(!muted)
         system?.setMuted(muted) // 系统通话界面上的静音键跟着变
+    }
+
+    func toggleSpeaker() {
+        speaker.toggle()
+        if audioOn { applySpeaker() }
+    }
+
+    private func applySpeaker() {
+        do { try AudioIO.setSpeaker(speaker) } catch { log.error("切扬声器失败：\(error.localizedDescription, privacy: .public)") }
     }
 
     private func setMuted(_ m: Bool) {
@@ -192,6 +227,7 @@ final class Phone {
         do {
             try audio.start()
             audioOn = true
+            applySpeaker()
         } catch {
             fail("开不了声音", error.localizedDescription)
         }
@@ -211,14 +247,15 @@ final class Phone {
             try AudioIO.activateSession()
             try audio.start()
             audioOn = true
+            applySpeaker()
         } catch {
             fail("开不了声音", error.localizedDescription)
         }
     }
 
     private func stopAudio() {
-        meter?.invalidate()
-        meter = nil
+        ticker?.invalidate()
+        ticker = nil
         audio.stop()
         if let system, system.call != nil {
             system.end() // 系统随后 didDeactivate
@@ -227,34 +264,25 @@ final class Phone {
         }
         audioOn = false
         sound = .idle
-        micRMS = 0
-        outRMS = 0
-        levels = Array(repeating: 0, count: Self.bars)
     }
 
-    private func startMeter() {
-        meter?.invalidate()
-        meter = Timer.scheduledTimer(withTimeInterval: Self.paintS, repeats: true) { [weak self] _ in
+    private func startTicker() {
+        ticker?.invalidate()
+        ticker = Timer.scheduledTimer(withTimeInterval: Self.tickS, repeats: true) { [weak self] _ in
             MainActor.assumeIsolated { self?.tick() }
         }
     }
 
-    // 每 0.1 秒：取这段时间里麦克风和播放的峰值，判断谁在出声，电平表走一格
+    // 每 0.1 秒：取这段时间里麦克风和播放的峰值，判断谁在出声
     private func tick() {
         let now = Date()
         let peaks = audio.takePeaks()
-        micRMS = muted ? 0 : peaks.mic
-        outRMS = peaks.out
-        if micRMS > Self.voiceRMS { heardAt = now }
-        if outRMS > Self.playRMS { saidAt = now }
-        sound = now.timeIntervalSince(heardAt) < Self.lingerS ? .listening
+        if !muted, peaks.mic > Self.voiceRMS { heardAt = now }
+        if peaks.out > Self.playRMS { saidAt = now }
+        let next: Sound = now.timeIntervalSince(heardAt) < Self.lingerS ? .listening
             : now.timeIntervalSince(saidAt) < Self.lingerS ? .speaking : .idle
-        if sound == .speaking { thinkingSince = nil } // walkie 出声了，不再是"在想"
-        // 电平表：-60 dBFS 到 -6 dBFS 铺满高度；walkie 在说时量播放，否则量麦克风
-        let v = Double(sound == .speaking ? outRMS : micRMS)
-        levels.removeFirst()
-        levels.append(v > 0.001 ? min(1, max(0, (20 * log10(v) + 60) / 54)) : 0)
-        ticks += 1
+        if next != sound { sound = next } // 没变就不写：界面只在真变了时刷新
+        if sound == .speaking, thinkingSince != nil { thinkingSince = nil } // walkie 出声了，不再是"在想"
     }
 
     // MARK: 连接
@@ -314,6 +342,7 @@ final class Phone {
                 addLine("你", heard)
             }
             if let say = msg.say { addLine("walkie", say) }
+            if let tasks = msg.tasks { self.tasks = tasks }
         case .closed:
             drop()
         }

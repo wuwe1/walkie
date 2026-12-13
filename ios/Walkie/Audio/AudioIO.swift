@@ -45,14 +45,23 @@ final class AudioIO: @unchecked Sendable {
     /// 定类别和模式，不激活。CallKit 建议在 CXStartCallAction 里做这一步，激活交给系统。
     @MainActor static func configureSession() throws {
         let s = AVAudioSession.sharedInstance()
-        // 默认走扬声器，和网页一样；系统通话界面、控制中心可以切听筒、蓝牙
-        try s.setCategory(.playAndRecord, mode: .voiceChat, options: [.allowBluetoothHFP, .defaultToSpeaker])
+        // 不用 .defaultToSpeaker：有了它就切不回听筒。外放由 setSpeaker 定（Phone 默认外放，和网页一样）
+        try s.setCategory(.playAndRecord, mode: .voiceChat, options: [.allowBluetoothHFP])
         try? s.setPreferredIOBufferDuration(0.02)
     }
 
     @MainActor static func activateSession() throws {
         try configureSession()
         try AVAudioSession.sharedInstance().setActive(true)
+    }
+
+    /// 外放还是听筒。接着耳机、蓝牙时关外放就回到它们。
+    @MainActor static func setSpeaker(_ on: Bool) throws {
+        try AVAudioSession.sharedInstance().overrideOutputAudioPort(on ? .speaker : .none)
+    }
+
+    @MainActor static var speakerOn: Bool {
+        AVAudioSession.sharedInstance().currentRoute.outputs.contains { $0.portType == .builtInSpeaker }
     }
 
     @MainActor static func deactivateSession() {

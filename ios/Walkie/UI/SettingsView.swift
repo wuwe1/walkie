@@ -14,15 +14,15 @@ struct SettingsView: View {
                 Section {
                     TextField("https://<本机>.ts.net", text: $draft)
                         .keyboardType(.URL)
+                        .textContentType(.URL)
                         .textInputAutocapitalization(.never)
                         .autocorrectionDisabled()
-                        .font(.mono(15))
+                        .accessibilityLabel("服务地址")
                         .accessibilityIdentifier("server")
                 } header: {
                     Text("服务地址")
                 } footer: {
                     Text(ws.map { "连 \($0.absoluteString)" } ?? "手机 Safari 打开通话页的那个地址")
-                        .font(.mono(12))
                 }
                 Section {
                     Toggle("系统通话（CallKit）", isOn: $useCallKit)
