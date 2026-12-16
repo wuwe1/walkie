@@ -34,6 +34,12 @@ def test_unspeakable_reply_says_how_to_fix_it(agent, capsys):
     assert code == 2 and out == [] and "代码和链接留在终端里" in err
 
 
+def test_reply_rejects_options_instead_of_speaking_them(agent, capsys):
+    agent(server.bridge.start_call)
+    code, out, err = run(capsys, "reply", "--help")
+    assert code == 2 and out == [] and "不会念出去" in err
+
+
 def test_next_prints_json_lines_and_nothing_on_timeout(agent, capsys):
     assert run(capsys, "next", "--timeout", "0.1") == (0, [], "")
     agent(server.bridge.start_call)

@@ -103,6 +103,8 @@ def main(argv: list[str] | None = None) -> int:
         if cmd == "reply":
             if not args:
                 return usage("要念的话呢？")
+            if args[0].startswith("-"):  # 误打的选项（如 --help）会被当成话念给用户听
+                return usage(f"reply 没有选项，{args[0]!r} 不会念出去；要念的话直接写在 reply 后面")
             return request("POST", "/reply", " ".join(args).encode())
         if cmd == "task":
             if not args:
